@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { useNavigate } from 'react-router-dom';
+import { withDataLoadTimeout, logDataLoadFailure } from '@/lib/dataLoadGuard';
 
 const db = supabase as any;
 
@@ -97,24 +98,30 @@ export default function Negociacoes() {
   const [sellers, setSellers] = useState<SellerProfile[]>([]);
   const [sellerFilter, setSellerFilter] = useState('mine');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
+    if (!user?.id) { setQuotes([]); setLoading(false); return; }
     setLoading(true);
-    const { data } = await db
-      .from('quotes')
-      .select('id, quote_number, client_name, client_id, status, total_amount, shipping_cost, created_at, created_by, salesperson, payment_terms, payment_method, payment_status, payment_date, installments, is_split_payment, split_method_1, split_method_2, split_value_1, split_value_2, split_date_1, split_date_2, split_installments_1, split_installments_2, shipping_method, shipping_deadline, proposal_validity, notes, approved_at, rejected_at, quote_date, clients(name, company_name, cpf_cnpj, phone, email, contact_name, contact_phone, city, state, address, is_whatsapp)')
-      .eq('created_by', user?.id)
-      .order('created_at', { ascending: false });
-
-    const mapped = (data || [])
-      .filter((q: any) => q.status && q.status !== 'draft')
-      .map((q: any) => ({
-        ...q,
-        client_name: q.clients?.company_name || q.clients?.name || q.client_name || '',
-      }));
-    setQuotes(mapped);
-    setLoading(false);
-  }, [user?.id]);
+    setLoadError(null);
+    try {
+      const { data, error } = await withDataLoadTimeout(db
+        .from('quotes')
+        .select('id, quote_number, client_name, client_id, status, total_amount, shipping_cost, created_at, created_by, salesperson, payment_terms, payment_method, payment_status, payment_date, installments, is_split_payment, split_method_1, split_method_2, split_value_1, split_value_2, split_date_1, split_date_2, split_installments_1, split_installments_2, shipping_method, shipping_deadline, proposal_validity, notes, approved_at, rejected_at, quote_date, clients(name, company_name, cpf_cnpj, phone, email, contact_name, contact_phone, city, state, address, is_whatsapp)')
+        .eq('created_by', user.id)
+        .order('created_at', { ascending: false }), '/negociacoes', 12000);
+      if (error) throw error;
+      const mapped = (data || [])
+        .filter((q: any) => q.status && q.status !== 'draft')
+        .map((q: any) => ({ ...q, client_name: q.clients?.company_name || q.clients?.name || q.client_name || '' }));
+      setQuotes(mapped);
+    } catch (err) {
+      logDataLoadFailure('/negociacoes', isAdmin ? 'admin' : isGestor ? 'gestor' : 'vendedor', err);
+      setLoadError(err instanceof Error ? err.message : 'Falha ao consultar negociações.');
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.id, isAdmin, isGestor]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
@@ -408,6 +415,12 @@ export default function Negociacoes() {
       {loading ? (
         <div className="flex items-center justify-center py-16">
           <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+        </div>
+      ) : loadError ? (
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-center">
+          <p className="font-semibold">Não foi possível carregar as negociações</p>
+          <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
+          <Button variant="outline" className="mt-3" onClick={loadData}>Tentar novamente</Button>
         </div>
       ) : filteredQuotes.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
