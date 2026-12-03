@@ -163,10 +163,7 @@ export default function ProspectView() {
         throw error;
       }
 
-      console.log('ProspectVision Log [SUCCESS]:', {
-        count: data?.length || 0,
-        sample: data?.slice(0, 1)
-      });
+      console.info('[CRM_DATA_LOAD_SUCCESS]', { route: '/prospect', role: isAdmin ? 'admin' : isGestor ? 'gestor' : 'vendedor', count: data?.length || 0, occurred_at: new Date().toISOString() });
 
       const mapped = (data || []).map((q: any) => ({
         ...q,
@@ -183,9 +180,7 @@ export default function ProspectView() {
           .select('salesperson, salesperson_id')
           .in('status', statusFilters), '/prospect/sellers', 12000);
         
-        if (sellersError) {
-          console.error('ProspectVision Sellers Fetch Error:', sellersError);
-        }
+        if (sellersError) throw sellersError;
         
         const sellerMap = new Map();
         (sellersData || []).forEach((q: any) => {
