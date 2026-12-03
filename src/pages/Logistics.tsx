@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
+import { withDataLoadTimeout, logDataLoadFailure } from '@/lib/dataLoadGuard';
 import { useAuth } from '@/hooks/useAuth';
 import AppLayout from '@/components/AppLayout';
 import StatCard from '@/components/StatCard';
@@ -185,6 +186,7 @@ export default function Logistics() {
 
   const [records, setRecords] = useState<LogisticsRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [startingQuoteIds, setStartingQuoteIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -225,21 +227,23 @@ export default function Logistics() {
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const { data: logData, error: logErr } = await db
+      const { data: logData, error: logErr } = await withDataLoadTimeout(db
         .from('logistics_records')
         .select('*')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false }), '/logistics/records', 12000);
 
       if (logErr) throw logErr;
 
       const quoteIds = (logData || []).map((r: any) => r.quote_id);
       let quotesMap: Record<string, any> = {};
       if (quoteIds.length > 0) {
-        const { data: quotes } = await db
+        const { data: quotes, error: quotesError } = await withDataLoadTimeout(db
           .from('quotes')
           .select('id, quote_number, client_name, salesperson, total_amount, total, approved_at, created_by, client_id, status, payment_method')
-          .in('id', quoteIds);
+          .in('id', quoteIds), '/logistics/quotes', 12000);
+        if (quotesError) throw quotesError;
         (quotes || []).forEach((q: any) => {
           quotesMap[q.id] = q;
         });
@@ -248,10 +252,11 @@ export default function Logistics() {
       // Itens marcados como pré-venda na proposta (regra de item)
       const presaleQuoteIds = new Set<string>();
       const presaleItemsMap: Record<string, QuoteItem[]> = {};
-      const { data: presaleItemsAll } = await db
+      const { data: presaleItemsAll, error: presaleItemsError } = await withDataLoadTimeout(db
         .from('quote_items')
         .select('id, quote_id, item_number, code, product_code, description, brand, model, quantity, is_presale')
-        .eq('is_presale', true);
+        .eq('is_presale', true), '/logistics/presale-items', 12000);
+      if (presaleItemsError) throw presaleItemsError;
       (presaleItemsAll || []).forEach((i: any) => {
         presaleQuoteIds.add(i.quote_id);
         (presaleItemsMap[i.quote_id] ||= []).push(i as QuoteItem);
@@ -263,17 +268,19 @@ export default function Logistics() {
       let extraPresaleQuotes: any[] = [];
       const quoteCols = 'id, quote_number, client_name, salesperson, total_amount, total, approved_at, created_by, client_id, status, payment_method, created_at, updated_at';
 
-      const { data: statusPresaleQuotes } = await db
+      const { data: statusPresaleQuotes, error: statusPresaleError } = await withDataLoadTimeout(db
         .from('quotes')
         .select(quoteCols)
-        .in('status', PRESALE_QUOTE_STATUSES);
+        .in('status', PRESALE_QUOTE_STATUSES), '/logistics/presales', 12000);
+      if (statusPresaleError) throw statusPresaleError;
       extraPresaleQuotes = (statusPresaleQuotes || []).filter((q: any) => !existingQuoteIds.has(q.id));
 
       if (candidateIds.length > 0) {
-        const { data: itemPresaleQuotes } = await db
+        const { data: itemPresaleQuotes, error: itemPresaleError } = await withDataLoadTimeout(db
           .from('quotes')
           .select(quoteCols)
-          .in('id', candidateIds);
+          .in('id', candidateIds), '/logistics/presale-quote-details', 12000);
+        if (itemPresaleError) throw itemPresaleError;
         const seen = new Set(extraPresaleQuotes.map((q: any) => q.id));
         (itemPresaleQuotes || [])
           .filter((q: any) => !seen.has(q.id) && !['rejeitado', 'rejected', 'cancelado', 'cancelled'].includes(q.status || ''))
@@ -286,11 +293,12 @@ export default function Logistics() {
         .filter((q: any) => PRESALE_QUOTE_STATUSES.includes(q.status || ''))
         .map((q: any) => q.id);
       if (wholePresaleIds.length > 0) {
-        const { data: wholePresaleItems } = await db
+        const { data: wholePresaleItems, error: wholePresaleError } = await withDataLoadTimeout(db
           .from('quote_items')
           .select('id, quote_id, item_number, code, product_code, description, brand, model, quantity, is_presale')
           .in('quote_id', wholePresaleIds)
-          .order('item_number');
+          .order('item_number'), '/logistics/presale-items-details', 12000);
+        if (wholePresaleError) throw wholePresaleError;
         (wholePresaleItems || []).forEach((i: any) => {
           (presaleItemsMap[i.quote_id] ||= []);
           if (!presaleItemsMap[i.quote_id].some(item => item.id === i.id)) presaleItemsMap[i.quote_id].push(i as QuoteItem);
@@ -303,10 +311,11 @@ export default function Logistics() {
       ].filter(Boolean))];
       let profilesMap: Record<string, string> = {};
       if (sellerIds.length > 0) {
-        const { data: profiles } = await db
+        const { data: profiles, error: profilesError } = await withDataLoadTimeout(db
           .from('profiles')
           .select('user_id, full_name')
-          .in('user_id', sellerIds);
+          .in('user_id', sellerIds), '/logistics/seller-profiles', 12000);
+        if (profilesError) throw profilesError;
         (profiles || []).forEach((p: any) => {
           profilesMap[p.user_id] = p.full_name;
         });
@@ -371,21 +380,23 @@ export default function Logistics() {
 
 
       // Fetch active sellers (comercial, gestor, admin) excluding test accounts
-      const { data: activeSellers } = await db
+      const { data: activeSellers, error: activeSellersError } = await withDataLoadTimeout(db
         .from('profiles')
         .select('user_id, full_name')
         .eq('active', true)
         .in('role', ['comercial', 'gestor', 'admin'])
         .neq('full_name', '')
-        .order('full_name');
+        .order('full_name'), '/logistics/active-sellers', 12000);
+      if (activeSellersError) throw activeSellersError;
       const filteredSellers = (activeSellers || []).filter((p: any) =>
         !p.full_name.toLowerCase().includes('teste')
       );
       setSellers(filteredSellers.map((p: any) => ({ id: p.user_id, name: p.full_name })));
 
     } catch (e: any) {
-      console.error('Logistics fetch error:', e);
-      toast.error('Erro ao carregar dados logísticos');
+      logDataLoadFailure('/logistics', isLogistica ? 'logistica' : 'usuario', e);
+      setLoadError(e?.message || 'Falha ao consultar os dados logísticos.');
+      toast.error('Não foi possível carregar o acompanhamento logístico.');
     } finally {
       setLoading(false);
     }
@@ -1665,10 +1676,12 @@ function StageBadge({ status, presale }: { status: string; presale?: boolean }) 
 
 
 function OperationalList({
-  records, loading, isMobile, canOperate, fmt, onViewDetail, onEdit, onStart, onDownloadPdf, startingQuoteIds,
+  records, loading, loadError, onRetry, isMobile, canOperate, fmt, onViewDetail, onEdit, onStart, onDownloadPdf, startingQuoteIds,
 }: {
   records: LogisticsRecord[];
   loading: boolean;
+  loadError: string | null;
+  onRetry: () => void;
   isMobile: boolean;
   canOperate: boolean;
   fmt: (v: number) => string;
@@ -1679,6 +1692,7 @@ function OperationalList({
   startingQuoteIds: Set<string>;
 }) {
   if (loading) return <p className="text-sm text-muted-foreground text-center py-10">Carregando pré-vendas...</p>;
+  if (loadError) return <div className="mx-auto max-w-lg py-10 text-center"><p className="font-semibold text-destructive">Não foi possível carregar os dados logísticos</p><p className="mt-1 text-sm text-muted-foreground">{loadError}</p><Button className="mt-3" variant="outline" onClick={onRetry}>Tentar novamente</Button></div>;
   if (records.length === 0) return <p className="text-sm text-muted-foreground text-center py-10">Nenhuma pré-venda encontrada com os filtros atuais</p>;
 
   const pay = (r: LogisticsRecord) => (r.payment_method ? (paymentMethodLabels[r.payment_method] || r.payment_method) : '-');
