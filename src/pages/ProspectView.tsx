@@ -34,6 +34,7 @@ import StatCard from '@/components/StatCard';
 import { format, differenceInDays } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
+import { withDataLoadTimeout, logDataLoadFailure } from '@/lib/dataLoadGuard';
 import { toast } from 'sonner';
 
 
@@ -97,6 +98,7 @@ export default function ProspectView() {
   const { user, isAdmin, isGestor } = useAuth();
   const [quotes, setQuotes] = useState<ProspectQuote[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [sellerFilter, setSellerFilter] = useState<string>('meus');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -107,6 +109,7 @@ export default function ProspectView() {
     try {
       if (!user?.id) return;
       setLoading(true);
+      setLoadError(null);
       
       const statusFilters = [
         'pre_venda', 'pre-venda', 'Pré Venda', 'Pré-venda',
@@ -153,7 +156,7 @@ export default function ProspectView() {
         query = query.or(`salesperson_id.eq.${user.id},created_by.eq.${user.id}`);
       }
 
-      const { data, error } = await query;
+      const { data, error } = await withDataLoadTimeout(query, '/prospect', 12000);
       
       if (error) {
         console.error('ProspectVision Fetch Error:', error);
@@ -176,9 +179,9 @@ export default function ProspectView() {
 
       // Extract unique sellers for filter (for Gestor and Admin)
       if (isAdmin || isGestor) {
-        const { data: sellersData, error: sellersError } = await supabaseClient.from('quotes')
+        const { data: sellersData, error: sellersError } = await withDataLoadTimeout(supabaseClient.from('quotes')
           .select('salesperson, salesperson_id')
-          .in('status', statusFilters);
+          .in('status', statusFilters), '/prospect/sellers', 12000);
         
         if (sellersError) {
           console.error('ProspectVision Sellers Fetch Error:', sellersError);
@@ -195,8 +198,9 @@ export default function ProspectView() {
         setSellers(uniqueSellers);
       }
     } catch (err: any) {
-      console.error('ProspectView load error:', err);
-      toast.error('Erro ao carregar dados: ' + (err.message || 'Erro desconhecido'));
+      logDataLoadFailure('/prospect', isAdmin ? 'admin' : isGestor ? 'gestor' : 'vendedor', err);
+      setLoadError(err?.message || 'Falha ao consultar os dados do prospect.');
+      toast.error('Não foi possível carregar a Visão Prospect.');
     } finally {
       setLoading(false);
     }
@@ -495,7 +499,16 @@ export default function ProspectView() {
             );
           })}
 
-          {filteredAndSortedQuotes.length === 0 && !loading && (
+          {loadError && !loading && (
+            <div className="col-span-full rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-center">
+              <AlertCircle className="mx-auto mb-2 h-8 w-8 text-destructive" />
+              <p className="font-semibold">Não foi possível carregar a Visão Prospect</p>
+              <p className="mt-1 text-sm text-muted-foreground">{loadError}</p>
+              <Button className="mt-3" variant="outline" onClick={loadData}>Tentar novamente</Button>
+            </div>
+          )}
+
+          {filteredAndSortedQuotes.length === 0 && !loading && !loadError && (
             <div className="col-span-full py-12 flex flex-col items-center justify-center text-muted-foreground bg-muted/10 rounded-xl border border-dashed">
               <FileText className="h-12 w-12 mb-4 opacity-20" />
               <p className="text-lg font-medium opacity-50">Nenhuma oportunidade encontrada</p>
