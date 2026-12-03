@@ -4,6 +4,7 @@ import AppLayout from '@/components/AppLayout';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useCrmTool } from '@/hooks/useCrmTool';
+import { withDataLoadTimeout, logDataLoadFailure } from '@/lib/dataLoadGuard';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 import { Button } from '@/components/ui/button';
@@ -294,7 +295,7 @@ export default function InteligenciaComercial() {
   const dataCacheKey = user?.id ? `${user.id}:${dataScopeKey}` : undefined;
   const commercialQuery = useQuery({
     queryKey: ['inteligencia-comercial', user?.id || 'anonymous', dataScopeKey],
-    queryFn: () => loadCommercialData(user?.id, canSeeAll),
+    queryFn: () => withDataLoadTimeout(loadCommercialData(user?.id, canSeeAll), '/inteligencia', 12000),
     enabled: !!user?.id,
     staleTime: INTELLIGENCE_STALE_TIME,
     gcTime: INTELLIGENCE_GC_TIME,
@@ -316,8 +317,8 @@ export default function InteligenciaComercial() {
   useEffect(() => {
     if (!commercialQuery.error) return;
     const message = commercialQuery.error instanceof Error ? commercialQuery.error.message : String(commercialQuery.error);
-    console.error(commercialQuery.error);
-    toast.error('Erro ao carregar dados: ' + message);
+    logDataLoadFailure('/inteligencia', isAdmin ? 'admin' : isGestor ? 'gestor' : 'vendedor', commercialQuery.error);
+    toast.error('Não foi possível carregar a Inteligência Comercial.');
   }, [commercialQuery.error]);
 
   useEffect(() => {
@@ -843,6 +844,19 @@ export default function InteligenciaComercial() {
     });
     openDrill(`Produto líder: ${prodRow?.product_name ?? ''}`, `${prodRow?.brand ?? ''}${code ? ` • ${prodRow?.sku ? 'SKU' : 'Código'} ${prodRow?.sku ?? prodRow?.product_code}` : ''}`, filteredQuotes.filter(q => ids.has(q.id)));
   };
+
+  if (commercialQuery.isError && !commercialQuery.data) {
+    return (
+      <AppLayout>
+        <div className="mx-auto flex max-w-xl flex-col items-center gap-3 py-24 text-center">
+          <AlertTriangle className="h-10 w-10 text-destructive" />
+          <h2 className="text-lg font-semibold">Não foi possível carregar a Inteligência Comercial</h2>
+          <p className="text-sm text-muted-foreground">{commercialQuery.error instanceof Error ? commercialQuery.error.message : 'O serviço não respondeu. Tente novamente.'}</p>
+          <Button onClick={() => commercialQuery.refetch()} disabled={commercialQuery.isFetching}>Tentar novamente</Button>
+        </div>
+      </AppLayout>
+    );
+  }
 
   if (isInitialLoading) {
     return (
