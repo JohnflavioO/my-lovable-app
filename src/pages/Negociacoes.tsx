@@ -404,8 +404,8 @@ export default function Negociacoes() {
                 <div className={`w-2.5 h-2.5 rounded-full ${stage.color}`} />
                 <span className="text-xs font-semibold truncate">{stage.label}</span>
               </div>
-              <p className="text-lg font-bold">{sq.length}</p>
-              <p className="text-xs text-primary font-medium">{formatCurrency(total)}</p>
+              <p className="text-lg font-bold">{loading ? "—" : sq.length}</p>
+              <p className="text-xs text-primary font-medium">{loading ? "Carregando…" : formatCurrency(total)}</p>
             </button>
           );
         })}
