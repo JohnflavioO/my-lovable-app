@@ -976,6 +976,8 @@ export default function Logistics() {
               <OperationalList
                 records={filtered}
                 loading={loading}
+                loadError={loadError}
+                onRetry={fetchData}
                 isMobile={isMobile}
                 canOperate={canOperate}
                 fmt={fmt}
