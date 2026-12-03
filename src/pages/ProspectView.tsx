@@ -204,10 +204,13 @@ export default function ProspectView() {
 
 
   useEffect(() => {
-    if (user?.id) {
-      loadData();
-    }
-  }, [loadData, user?.id]);
+    if (!user?.id) return;
+    withDataLoadTimeout(loadData(), '/prospect', 15000).catch((err) => {
+      logDataLoadFailure('/prospect', isAdmin ? 'admin' : isGestor ? 'gestor' : 'vendedor', err);
+      setLoadError(err instanceof Error ? err.message : 'A consulta excedeu o tempo limite.');
+      setLoading(false);
+    });
+  }, [loadData, user?.id, isAdmin, isGestor]);
 
   const getPriority = (updatedAt: string, createdAt: string) => {
     const referenceDate = updatedAt || createdAt;
