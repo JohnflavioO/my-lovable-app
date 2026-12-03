@@ -734,7 +734,7 @@ export default function Quotes({ emergencyMode = false }: { emergencyMode?: bool
         quotesQuery = quotesQuery.eq('status', 'rejected');
       }
 
-      let clientsQuery = db.from('clients').select('id, company_name, name, is_revenda, contrib_icms, cep, address, city, state');
+      let clientsQuery = db.from('clients').select('id, company_name, name, client_type, is_revenda, contrib_icms, cep, address, city, state');
       // Team access stays restricted by the existing server-side company policies.
       if (!canViewTeamQuotes && !emergencyMode) clientsQuery = clientsQuery.eq('created_by', user.id);
 
@@ -1304,7 +1304,7 @@ export default function Quotes({ emergencyMode = false }: { emergencyMode?: bool
         proposal_validity: quote.proposal_validity || '15 dias',
         payment_method: quote.payment_method || '', 
         payment_status: quote.payment_status || 'pendente',
-        is_reseller: quote.is_reseller || quote.clients?.is_revenda || clients.find((c: any) => c.id === quote.client_id)?.is_revenda || false,
+        is_reseller: quote.is_reseller || quote.clients?.is_revenda || quote.clients?.client_type === 'Revenda' || clients.find((c: any) => c.id === quote.client_id)?.is_revenda || clients.find((c: any) => c.id === quote.client_id)?.client_type === 'Revenda' || false,
         payment_date: quote.payment_date || '',
         installments: quote.installments || 1,
         is_split_payment: quote.is_split_payment || false,
@@ -2020,7 +2020,7 @@ const openBillingDialog = async (quote: any) => {
                                       setForm(p => ({
                                         ...p,
                                         client_id: c.id,
-                                        is_reseller: c.is_revenda || false,
+                                        is_reseller: c.is_revenda || c.client_type === 'Revenda' || false,
                                       }));
                                       (document.activeElement as HTMLElement)?.blur();
                                     }}
