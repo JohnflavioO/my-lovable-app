@@ -402,7 +402,13 @@ export default function Logistics() {
     }
   }, []);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => {
+    withDataLoadTimeout(fetchData(), '/logistics', 15000).catch((err) => {
+      logDataLoadFailure('/logistics', isLogistica ? 'logistica' : 'usuario', err);
+      setLoadError(err instanceof Error ? err.message : 'A consulta excedeu o tempo limite.');
+      setLoading(false);
+    });
+  }, [fetchData, isLogistica]);
 
   const startPresaleLogistics = async (record: LogisticsRecord) => {
     if (!record.is_virtual || startingQuoteIds.has(record.quote_id)) return;
