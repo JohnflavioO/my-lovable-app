@@ -912,13 +912,14 @@ export default function Clients() {
               </div>
               <div className="space-y-2">
                 <Label>Tipo de Cliente</Label>
-                <Select value={form.client_type || 'none'} onValueChange={v => updateForm('client_type', v === 'none' ? '' : v)}>
+                <Select value={form.client_type || 'none'} onValueChange={v => setForm(prev => ({ ...prev, client_type: v === 'none' ? '' : v, is_revenda: v === 'Revenda' ? true : v === 'none' ? prev.is_revenda : false }))}>
                   <SelectTrigger className="min-h-[44px]">
                     <SelectValue placeholder="Selecione o tipo" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">Selecione o tipo</SelectItem>
                     <SelectItem value="Cliente final">Cliente final</SelectItem>
+                    <SelectItem value="Revenda">Revenda</SelectItem>
                     <SelectItem value="Produtor de conteúdo">Produtor de conteúdo</SelectItem>
                     <SelectItem value="Produtor independente">Produtor independente</SelectItem>
                     <SelectItem value="Produtora">Produtora</SelectItem>
@@ -937,7 +938,7 @@ export default function Clients() {
                 <Checkbox
                   id="is_revenda"
                   checked={form.is_revenda}
-                  onCheckedChange={(checked) => setForm(prev => ({ ...prev, is_revenda: !!checked }))}
+                  onCheckedChange={(checked) => setForm(prev => ({ ...prev, is_revenda: !!checked, client_type: checked ? 'Revenda' : (prev.client_type === 'Revenda' ? '' : prev.client_type) }))}
                 />
                 <label htmlFor="is_revenda" className="flex items-center gap-2 text-sm font-medium cursor-pointer select-none">
                   <Store className="h-4 w-4 text-orange-500" />
