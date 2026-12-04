@@ -57,6 +57,7 @@ import { usePrivacy } from '@/hooks/usePrivacy';
 import PrivacyToggle from '@/components/PrivacyToggle';
 import { QuoteStageIndicator } from '@/components/quotes/QuoteStageIndicator';
 import { getQuoteStage, QUOTE_STAGE_LEGEND, sellerInitials } from '@/components/quotes/quoteStage';
+import QuickQuoteDialog from '@/components/QuickQuoteDialog';
 
 const db = supabase as any;
 
@@ -1932,6 +1933,7 @@ const openBillingDialog = async (quote: any) => {
           <p className="text-muted-foreground text-sm">Crie e gerencie seus orçamentos</p>
         </div>
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+          <QuickQuoteDialog className="gap-2 w-full sm:w-auto min-h-[44px]" />
           <Button
             variant="outline"
             className="gap-2 w-full sm:w-auto min-h-[44px]"
