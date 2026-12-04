@@ -1,0 +1,90 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
+const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
+const error = (message: string, status = 400, code = "BAD_REQUEST") => reply({ error: { code, message } }, status);
+const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+const number = (v: unknown) => (typeof v === "number" || (typeof v === "string" && v.trim() !== "")) ? Number(v) : NaN;
+async function hash(v: string) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)); return Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, "0")).join(""); }
+function routeOf(url: URL) { const p = url.pathname.split("/").filter(Boolean); const i = p.lastIndexOf("muse-api"); return p.slice(i >= 0 ? i + 1 : 0); }
+function paging(url: URL) { const page = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1); const limit = Math.max(1, Math.min(100, Number.parseInt(url.searchParams.get("limit") || "20", 10) || 20)); return { page, limit, from: (page - 1) * limit, to: page * limit - 1 }; }
+async function auth(req: Request) {
+  const m = (req.headers.get("authorization") || "").match(/^Bearer\s+(.+)$/i); if (!m) return null;
+  const token = m[1].trim(); if (token.length < 32 || token.length > 256) return null;
+  const { data: cred, error: ce } = await db.from("muse_api_credentials").select("id,user_id,scopes,active,revoked_at").eq("key_hash", await hash(token)).maybeSingle();
+  if (ce || !cred || !cred.active || cred.revoked_at) return null;
+  const { data: profile, error: pe } = await db.from("profiles").select("user_id,full_name,company_id,active,deleted_at").eq("user_id", cred.user_id).maybeSingle();
+  if (pe || !profile || !profile.active || profile.deleted_at || !profile.company_id) return null;
+  await db.from("muse_api_credentials").update({ last_used_at: new Date().toISOString() }).eq("id", cred.id);
+  return { userId: cred.user_id as string, companyId: profile.company_id as string, profile, scopes: cred.scopes as string[] };
+}
+const canRead = (a: any) => a.scopes.includes("read");
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
+  if (!["GET", "POST"].includes(req.method)) return error("Método não permitido.", 405, "METHOD_NOT_ALLOWED");
+  const a = await auth(req); if (!a) return error("Chave de API inválida ou inativa.", 401, "UNAUTHORIZED");
+  const url = new URL(req.url), route = routeOf(url);
+  try {
+    if (req.method === "GET" && route.length === 1 && route[0] === "orcamentos") {
+      if (!canRead(a)) return error("A chave não possui permissão de leitura.", 403, "FORBIDDEN");
+      const p = paging(url);
+      const { data, error: e, count } = await db.from("quotes").select("id,quote_number,client_id,client_name,total_amount,status,quote_date,created_at,proposal_validity,notes", { count: "exact" }).eq("created_by", a.userId).eq("company_id", a.companyId).order("created_at", { ascending: false }).range(p.from, p.to);
+      if (e) return error("Falha ao consultar orçamentos.", 500, "DATABASE_ERROR");
+      return reply({ data: data || [], pagination: { page: p.page, limit: p.limit, total: count || 0, total_pages: Math.ceil((count || 0) / p.limit) } });
+    }
+    if (req.method === "GET" && route.length === 1 && route[0] === "clientes") {
+      if (!canRead(a)) return error("A chave não possui permissão de leitura.", 403, "FORBIDDEN");
+      const q = (url.searchParams.get("q") || "").trim().slice(0, 100); if (q.length < 2) return error("Informe q com pelo menos 2 caracteres.");
+      const term = q.replace(/[%,()]/g, "");
+      const { data, error: e } = await db.from("clients").select("id,name,company_name,phone,contact_phone,cpf_cnpj,city,state").or("company_id.eq." + a.companyId + ",company_id.is.null").or("created_by.eq." + a.userId + ",salesperson_id.eq." + a.userId).or("name.ilike.%"+term+"%,company_name.ilike.%"+term+"%,phone.ilike.%"+term+"%,contact_phone.ilike.%"+term+"%").order("company_name").limit(50);
+      if (e) return error("Falha ao consultar clientes.", 500, "DATABASE_ERROR"); return reply({ data: data || [] });
+    }
+    if (req.method === "GET" && route.length === 1 && route[0] === "produtos") {
+      if (!canRead(a)) return error("A chave não possui permissão de leitura.", 403, "FORBIDDEN");
+      const q = (url.searchParams.get("q") || "").trim().slice(0, 100); if (q.length < 2) return error("Informe q com pelo menos 2 caracteres.");
+      const term = q.replace(/[%,()]/g, "");
+      const { data, error: e } = await db.from("products").select("id,name,brand,code,sku,price,description,image_url").or("company_id.eq."+a.companyId+",company_id.is.null").or("name.ilike.%"+term+"%,brand.ilike.%"+term+"%,code.ilike.%"+term+"%,sku.ilike.%"+term+"%").order("name").limit(50);
+      if (e) return error("Falha ao consultar produtos.", 500, "DATABASE_ERROR"); return reply({ data: data || [] });
+    }
+    if (req.method === "GET" && route.length === 2 && route[0] === "orcamentos" && uuid(route[1])) {
+      if (!canRead(a)) return error("A chave não possui permissão de leitura.", 403, "FORBIDDEN");
+      const { data, error: e } = await db.from("quotes").select("*,quote_items(*)").eq("id", route[1]).eq("created_by", a.userId).eq("company_id", a.companyId).maybeSingle();
+      if (e) return error("Falha ao consultar orçamento.", 500, "DATABASE_ERROR"); if (!data) return error("Orçamento não encontrado na sua carteira.", 404, "NOT_FOUND"); return reply({ data });
+    }
+    if (req.method === "POST" && route.length === 1 && route[0] === "orcamentos") {
+      if (!a.scopes.includes("write")) return error("A escrita ainda não foi liberada. Valide primeiro os endpoints de leitura.", 403, "WRITE_NOT_ENABLED");
+      const body = await req.json().catch(() => null); if (!body || typeof body !== "object" || Array.isArray(body)) return error("Corpo JSON inválido.");
+      if (!uuid(body.client_id)) return error("client_id deve ser um UUID válido.");
+      if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 100) return error("Informe de 1 a 100 itens.");
+      if (body.proposal_validity != null && (typeof body.proposal_validity !== "string" || body.proposal_validity.length > 100)) return error("proposal_validity deve ter até 100 caracteres.");
+      if (body.notes != null && (typeof body.notes !== "string" || body.notes.length > 5000)) return error("notes deve ter até 5.000 caracteres.");
+      const { data: client, error: clientErr } = await db.from("clients").select("id,name,company_name").eq("id", body.client_id).or("company_id.eq."+a.companyId+",company_id.is.null").or("created_by.eq."+a.userId+",salesperson_id.eq."+a.userId).maybeSingle();
+      if (clientErr || !client) return error("Cliente não encontrado na sua carteira.", 404, "CLIENT_NOT_IN_WALLET");
+      const items: any[] = [];
+      for (let i=0; i<body.items.length; i++) {
+        const x = body.items[i]; if (!x || typeof x !== "object") return error("Item "+(i+1)+" inválido.");
+        const model = typeof x.model === "string" ? x.model.trim() : (typeof x.name === "string" ? x.name.trim() : "");
+        const qty = number(x.quantity), price = number(x.price), discount = x.discount_percent == null ? 0 : number(x.discount_percent);
+        if (!model || model.length > 300) return error("Item "+(i+1)+": informe o nome/modelo (até 300 caracteres).");
+        if (!Number.isInteger(qty) || qty < 1 || qty > 100000) return error("Item "+(i+1)+": quantidade inválida.");
+        if (!Number.isFinite(price) || price < 0 || price > 100000000) return error("Item "+(i+1)+": preço inválido.");
+        if (!Number.isFinite(discount) || discount < 0 || discount > 100) return error("Item "+(i+1)+": desconto deve estar entre 0 e 100%.");
+        const unitTotal = Math.round(price * (1-discount/100)*100)/100, lineTotal = Math.round(unitTotal*qty*100)/100;
+        items.push({ item_number:i+1, description:model, model, brand:typeof x.brand==="string"?x.brand.slice(0,150):null, product_code:typeof x.product_code==="string"?x.product_code.slice(0,100):null, quantity:qty, unit_price:price, discount_percent:discount, unit_total:unitTotal, line_total:lineTotal, total_price:lineTotal, specifications:typeof x.specifications==="string"?x.specifications.slice(0,5000):null, is_gift:false, description_layout:"compact", is_presale:false });
+      }
+      const total = items.reduce((sum,x)=>sum+x.line_total,0);
+      const { data: quote, error: qe } = await db.from("quotes").insert({ client_id:client.id, client_name:client.company_name||client.name, salesperson:a.profile.full_name, salesperson_id:a.userId, created_by:a.userId, company_id:a.companyId, status:"draft", quote_date:new Date().toISOString().slice(0,10), total_amount:total, discount:0, proposal_validity:body.proposal_validity||null, notes:body.notes||null, source:"muse_api" }).select("id,quote_number,client_id,client_name,total_amount,status,quote_date,created_at,proposal_validity,notes").single();
+      if (qe || !quote) return error("Não foi possível criar o orçamento.", 500, "QUOTE_CREATE_FAILED");
+      const { error: ie } = await db.from("quote_items").insert(items.map(x=>({...x,quote_id:quote.id})));
+      if (ie) { await db.from("quotes").delete().eq("id",quote.id).eq("created_by",a.userId); return error("Falha ao gravar os itens; o orçamento foi revertido.",500,"QUOTE_ITEMS_CREATE_FAILED"); }
+      const { data: full, error: re } = await db.from("quotes").select("*,quote_items(*)").eq("id",quote.id).eq("created_by",a.userId).single();
+      if (re) return error("Orçamento criado, mas falhou ao carregar o retorno.",500,"QUOTE_CREATED_READ_FAILED"); return reply({data:full},201);
+    }
+    return error("Endpoint não encontrado.",404,"NOT_FOUND");
+  } catch (e) {
+    console.error("[muse-api] request failed", { method:req.method, route:route.join("/"), message:e instanceof Error?e.message:"unknown" });
+    return error("Erro interno ao processar a solicitação.",500,"INTERNAL_ERROR");
+  }
+});
