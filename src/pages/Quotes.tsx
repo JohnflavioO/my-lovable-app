@@ -796,6 +796,11 @@ export default function Quotes({ emergencyMode = false }: { emergencyMode?: bool
   };
 
   const updateItem = (index: number, field: string, value: any) => {
+    // Vendedores e demais perfis sem privilégio administrativo não podem alterar
+    // preço-base nem valores calculados. O desconto percentual continua liberado.
+    const isPriceField = ['unit_price', 'unit_total', 'line_total'].includes(field);
+    if (isPriceField && !isAdmin && !isGestor) return;
+
     setItems(prev => {
       const updated = [...prev];
       updated[index] = calcItem({ ...updated[index], [field]: value });
