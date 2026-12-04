@@ -598,6 +598,7 @@ export default function Dashboard() {
             <Button variant="outline" onClick={() => navigate('/clients?new=1')} className="gap-2 min-h-[42px]">
               <UserPlus className="h-4 w-4" /> Novo Cliente
             </Button>
+            <QuickQuoteDialog className="gap-2 min-h-[42px]" />
             <Button onClick={() => navigate('/quotes?new=1')} className="gap-2 min-h-[42px] shadow-sm">
               <Plus className="h-4 w-4" /> Criar Proposta
             </Button>
