@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { createClient } from '@supabase/supabase-js';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ const formatCurrency = (v: number) =>
 
 export default function PublicQuote() {
   const { token } = useParams<{ token: string }>();
+  const navigate = useNavigate();
   const [quote, setQuote] = useState<any>(null);
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -101,17 +102,15 @@ export default function PublicQuote() {
       {/* Header */}
       <header className="bg-slate-950 text-white border-b border-slate-800 shadow-sm">
         <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
-          <div className="rounded-lg bg-white px-3 py-2 shadow-sm">
-            <img src="/mci-logo.png" alt="MCI Store" className="h-8 md:h-9 w-auto object-contain" />
-          </div>
+          <img src="/mci-logo.png" alt="MCI Store" className="h-9 md:h-10 w-auto object-contain" />
           <div className="flex items-center gap-3">
             <div className="text-right">
               <p className="text-xs text-slate-300">Orçamento</p>
               <p className="font-bold font-display text-base md:text-lg text-white">{quote.quote_number}</p>
             </div>
             <Button type="button" variant="outline" size="sm" className="border-slate-600 bg-slate-900 text-white hover:bg-slate-800 hover:text-white"
-              onClick={() => { window.close(); toast.info('Se esta aba continuar aberta, você pode fechá-la normalmente.'); }}>
-              <X className="h-4 w-4 mr-1.5" /> Fechar
+              onClick={() => navigate('/quotes')}>
+              Voltar ao CRM
             </Button>
           </div>
         </div>
@@ -141,9 +140,8 @@ export default function PublicQuote() {
                   </p>
                 )}
                 <div className="mt-4">
-                  <Button type="button" variant="outline" size="sm"
-                    onClick={() => { window.close(); toast.info('Se esta aba continuar aberta, você pode fechá-la normalmente.'); }}>
-                    <X className="h-4 w-4 mr-1.5" /> Fechar página
+                  <Button type="button" size="sm" onClick={() => navigate('/quotes')}>
+                    Voltar ao CRM
                   </Button>
                 </div>
               </div>
