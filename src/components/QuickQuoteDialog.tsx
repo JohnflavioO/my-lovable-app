@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Search, Trash2, Loader2, CheckCircle2, FileDown, MessageCircle, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { generateQuotePdf } from "@/lib/generateQuotePdf";
+import { PAYMENT_METHOD_OPTIONS } from "@/lib/quotePaymentValidation";
 
 const db = supabase as any;
 const JOHN_FLAVIO_ID = "8e85ce2b-4169-407c-b243-a3537a503526";
@@ -35,6 +36,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   const [categoryShortcuts, setCategoryShortcuts] = useState<Product[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [validity, setValidity] = useState("15 dias");
+  const [paymentMethod, setPaymentMethod] = useState("pix");
   const [notes, setNotes] = useState("");
   const [globalDiscountType, setGlobalDiscountType] = useState<"percent" | "amount">("percent");
   const [globalDiscount, setGlobalDiscount] = useState("0");
@@ -167,7 +169,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   const reset = () => {
     setClientQuery(""); setClients([]); setClient(null); setShowNewClient(false);
     setNewClientName(""); setNewClientPhone(""); setProductQuery(""); setProducts([]);
-    setItems([]); setValidity("15 dias"); setNotes(""); setCategoryShortcuts([]); setGlobalDiscount("0");
+    setItems([]); setValidity("15 dias"); setPaymentMethod("pix"); setNotes(""); setCategoryShortcuts([]); setGlobalDiscount("0");
     setGlobalDiscountType("percent"); setError(""); setCreated(null); setCreatedItems([]); setCreatedClient(null); setWhatsAppOpened(false);
   };
 
@@ -208,6 +210,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
         quote_date: now.toISOString().slice(0,10), proposal_validity: validity.trim() || "15 dias",
         notes: notes.trim() || null, discount: discountPercentForDb,
         total: total, total_amount: total, shipping_cost: 0, payment_status: "pendente",
+        payment_method: paymentMethod, installments: 1, payment_date: null,
       };
       const { data: quote, error: quoteError } = await db.from("quotes").insert(payload).select("*").single();
       if (quoteError) throw quoteError;
@@ -300,6 +303,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
             <div><h3 className="font-semibold">3. Fechamento</h3><p className="text-xs text-muted-foreground">Resumo atualizado automaticamente</p></div>
             <div className="grid grid-cols-2 gap-2"><div><Label>Desconto total</Label><Input type="number" min="0" step="0.01" value={globalDiscount} onChange={e=>setGlobalDiscount(e.target.value)}/></div><div><Label>Tipo</Label><Select value={globalDiscountType} onValueChange={(v: "percent"|"amount")=>setGlobalDiscountType(v)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="percent">Percentual (%)</SelectItem><SelectItem value="amount">Valor (R$)</SelectItem></SelectContent></Select></div></div>
             <div><Label>Validade</Label><Input value={validity} onChange={e=>setValidity(e.target.value)} placeholder="15 dias"/></div>
+            <div className="space-y-1"><Label>Forma de pagamento</Label><Select value={paymentMethod} onValueChange={setPaymentMethod}><SelectTrigger><SelectValue placeholder="Selecionar forma de pagamento"/></SelectTrigger><SelectContent>{PAYMENT_METHOD_OPTIONS.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent></Select></div>
             <div><Label>Observações</Label><Textarea value={notes} onChange={e=>setNotes(e.target.value)} rows={3}/></div>
             <div className="rounded-lg bg-muted p-3 space-y-2 text-sm"><div className="flex justify-between"><span>Subtotal dos itens</span><b>{money(itemSubtotal)}</b></div>{itemDiscount>0&&<div className="flex justify-between"><span>Descontos por item</span><b>- {money(itemDiscount)}</b></div>}<div className="flex justify-between"><span>Subtotal após itens</span><b>{money(subtotal)}</b></div><div className="flex justify-between"><span>Desconto total</span><b>- {money(discountAmount)}</b></div><div className="flex justify-between border-t pt-2 text-lg"><b>Total</b><b>{money(total)}</b></div></div>
             <p className="text-xs text-muted-foreground">Impostos e frete não foram acrescentados; o fluxo rápido não cria regras novas.</p>
