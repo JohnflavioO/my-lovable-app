@@ -76,14 +76,18 @@ function extractQuotePreview(question: string, product: any) {
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000 || !Number.isFinite(unitPrice) || unitPrice <= 0 || !Number.isFinite(discountPercent) || discountPercent < 0 || discountPercent > 100 || !Number.isInteger(installments) || installments < 1 || installments > 24) return null;
   const subtotalCents = Math.round(unitPrice * 100) * quantity;
   const discountCents = Math.round(subtotalCents * discountPercent / 100);
-  const totalCents = subtotalCents - discountCents;
   const hasNoFreight = /\b(?:sem\s+frete|frete\s+(?:zero|gr[aá]tis|n[aã]o))\b/i.test(question);
+  const freightMatch = question.match(/\bfrete\s*(?:de|:)?\s*(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[,.]\d{1,2})?)/i);
+  const freightValue = hasNoFreight ? 0 : freightMatch ? Number(freightMatch[1].replace(/\./g, "").replace(",", ".")) : 0;
+  const freightCents = Math.round(freightValue * 100);
+  const totalCents = subtotalCents - discountCents + freightCents;
+  const shippingMethod = /\bretirada\b/i.test(question) ? "retirada" : /\bcorreios\b/i.test(question) ? "correios" : /\btransportadora\b/i.test(question) ? "transportadora" : null;
   return {
     quantity, unit_price: unitPrice, subtotal: subtotalCents / 100,
     discount_percent: discountPercent, discount_amount: discountCents / 100,
     total: totalCents / 100, payment_method: /\bcart[aã]o\b/i.test(question) ? "cartao" : /\bpix\b/i.test(question) ? "pix" : /\bboleto\b/i.test(question) ? "boleto" : null,
     installments, installment_amount: Math.round(totalCents / installments) / 100,
-    freight: hasNoFreight ? 0 : 0, preview_only: true
+    freight: freightCents / 100, shipping_method: shippingMethod, preview_only: true
   };
 }
 async function loadQuestionContext(a: any, question: string) {
@@ -161,7 +165,7 @@ async function loadQuestionContext(a: any, question: string) {
       user_id: a.userId, company_id: a.companyId, client_id: client.id, product_id: product.id,
       quantity: quotePreview.quantity, discount_percent: quotePreview.discount_percent,
       payment_method: quotePreview.payment_method, installments: quotePreview.installments,
-      shipping_cost: quotePreview.freight ?? 0, shipping_method: null,
+      shipping_cost: quotePreview.freight ?? 0, shipping_method: quotePreview.shipping_method || null,
       expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(), status: "pending"
     }).select("id,expires_at").single();
     if (draftError || !draft) throw new Error("Não foi possível preparar a confirmação segura do orçamento.");
