@@ -144,9 +144,13 @@ export default function MusePanel() {
   const send = async () => {
     const text = question.trim();
     if (!text || sending) return;
-    if (pendingQuote && /^(pode criar|pode|confirmo|confirma|confirmar|crie|criar|sim|autorizo)[.!\s]*$/i.test(text)) {
+    if (pendingQuote && /^(?:pode criar(?: o orçamento)?|confirmo(?: a criação)?|confirma(?:r)?(?: a criação)?|sim, pode criar|autorizo)[.!\\s]*$/i.test(text)) {
       await confirmPendingQuote(text);
       return;
+    }
+    if (pendingQuote) {
+      setPendingQuote(null);
+      if (pendingQuoteKey) { try { window.localStorage.removeItem(pendingQuoteKey); } catch { /* ignore */ } }
     }
     setQuestion("");
     setMessages(prev => [...prev, { role: "user", content: text }].slice(-MAX_STORED_MESSAGES));
