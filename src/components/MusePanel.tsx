@@ -48,6 +48,7 @@ export default function MusePanel() {
   const [createdQuoteUrl, setCreatedQuoteUrl] = useState<string | null>(null);
   const requestVersion = useRef(0);
   const historyKey = user?.id ? getHistoryKey(user.id) : null;
+  const pendingQuoteKey = user?.id ? `mica-pending-quote-${user.id}` : null;
 
   // Restore only the authenticated user's own local conversation.
   useEffect(() => {
@@ -69,6 +70,12 @@ export default function MusePanel() {
       setMessages([]);
     }
     setHistoryLoadedFor(historyKey);
+    try {
+      const pendingRaw = window.localStorage.getItem(pendingQuoteKey!);
+      const pending = pendingRaw ? JSON.parse(pendingRaw) : null;
+      if (pending?.id && pending?.expires_at && new Date(pending.expires_at).getTime() > Date.now()) setPendingQuote(pending);
+      else window.localStorage.removeItem(pendingQuoteKey!);
+    } catch { setPendingQuote(null); }
   }, [historyKey]);
 
   // Do not overwrite storage with the initial empty state before restoration completes.
@@ -80,6 +87,13 @@ export default function MusePanel() {
       // Storage can be unavailable or full; the live conversation remains usable.
     }
   }, [historyKey, historyLoadedFor, messages]);
+  useEffect(() => {
+    if (!pendingQuoteKey) return;
+    try {
+      if (pendingQuote) window.localStorage.setItem(pendingQuoteKey, JSON.stringify(pendingQuote));
+      else window.localStorage.removeItem(pendingQuoteKey);
+    } catch { /* local persistence is best-effort */ }
+  }, [pendingQuoteKey, pendingQuote]);
   const visible = user?.id === JOHN_FLAVIO_ID && ["/quotes", "/clients", "/products"].includes(location.pathname);
 
   useEffect(() => {
@@ -114,6 +128,7 @@ export default function MusePanel() {
       if (!data?.data?.id) throw new Error("A Mica não confirmou a criação do orçamento.");
       const quoteNumber = data.data.quote_number || data.data.id;
       setPendingQuote(null);
+      if (pendingQuoteKey) { try { window.localStorage.removeItem(pendingQuoteKey); } catch { /* ignore */ } }
       setCreatedQuoteUrl(data.url || "/quotes");
       setMessages(prev => [...prev, {
         role: "assistant",
@@ -160,7 +175,10 @@ export default function MusePanel() {
   const clearConversation = () => {
     requestVersion.current += 1;
     setMessages([]);
+    setPendingQuote(null);
+    setCreatedQuoteUrl(null);
     setSending(false);
+    if (pendingQuoteKey) { try { window.localStorage.removeItem(pendingQuoteKey); } catch { /* ignore */ } }
     if (historyKey) {
       try { window.localStorage.removeItem(historyKey); } catch { /* ignore storage failures */ }
     }
