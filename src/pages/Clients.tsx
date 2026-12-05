@@ -1255,7 +1255,7 @@ export default function Clients() {
                       <Button size="sm" variant="ghost" className="min-h-[44px] flex-1" disabled={!wa} aria-label="WhatsApp" onClick={() => wa && window.open(wa, '_blank')}>
                         <MessageCircle className="h-4 w-4 text-green-600" />
                       </Button>
-                      <Button size="sm" variant="ghost" className="min-h-[44px] flex-1" aria-label="Histórico 360" onClick={() => setHistoryClientId(c.id)}>
+                      <Button size="sm" variant="ghost" className="min-h-[44px] flex-1" aria-label="Histórico 360" onClick={() => (window.dispatchEvent(new CustomEvent('muse:context', { detail: { type: 'client', id: c.id, label: c.company_name || c.name } })), setHistoryClientId(c.id))}>
                         <History className="h-4 w-4" />
                       </Button>
                       <Button size="sm" variant="ghost" className="min-h-[44px] flex-1" aria-label="Editar" onClick={() => handleEdit(c)}>
@@ -1406,7 +1406,7 @@ export default function Clients() {
                             {
                               label: "Histórico 360",
                               icon: History,
-                              onClick: () => setHistoryClientId(c.id),
+                              onClick: () => (window.dispatchEvent(new CustomEvent('muse:context', { detail: { type: 'client', id: c.id, label: c.company_name || c.name } })), setHistoryClientId(c.id)),
                               isSecondary: true,
                             },
                             ...(regs.length > 0 ? [{

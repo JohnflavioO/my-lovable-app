@@ -2,6 +2,7 @@ import { ReactNode, useState, useEffect } from 'react';
 import AppSidebar from './AppSidebar';
 import mciLogoMobile from '@/assets/mci-logo-mobile.png';
 import NotificationBell from './NotificationBell';
+import MusePanel from './MusePanel';
 import WhatsNewBell from './WhatsNewBell';
 import MobileBottomNav from './MobileBottomNav';
 import PWAInstallPrompt from './PWAInstallPrompt';
@@ -66,6 +67,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <img src={mciLogoMobile} alt="MCI Store" className="h-8 w-auto" />
           <span className="text-sm font-bold font-display flex-1">MCI Store</span>
           <WhatsNewBell />
+          <MusePanel />
           <NotificationBell />
         </header>
         <main className="p-4 pb-24 animate-fade-in">
@@ -83,6 +85,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       <div className={sidebarCollapsed ? 'ml-[4.5rem] min-w-0 transition-[margin] duration-200 ease-in-out' : 'ml-64 min-w-0 transition-[margin] duration-200 ease-in-out'}>
         <header className="sticky top-0 z-40 flex items-center justify-end gap-1 px-6 py-2 bg-background/80 backdrop-blur border-b border-border">
           <WhatsNewBell />
+          <MusePanel />
           <NotificationBell />
         </header>
         <main className="p-6 animate-fade-in">
