@@ -72,6 +72,12 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
       .in("status", ["approved", "aprovado"]).order("created_at", { ascending: false }).limit(1000);
     if (quoteError) throw quoteError;
     const ids = (quoteRows || []).map((q: any) => q.id);
+    const { data: catalog, error: productError } = await db.from("products")
+      .select("id,name,brand,code,sku,price,description,image_url,category_principal")
+      .eq("company_id", profile.company_id).limit(5000);
+    if (productError) throw productError;
+    const categoryMatches = (catalog || []).filter((p: any) => /painel solar|telha|inversor/i.test(`${p.name || ""} ${p.category_principal || ""}`)).slice(0, 12);
+    setCategoryShortcuts(categoryMatches);
     if (!ids.length) { setTopProducts([]); return; }
     const { data: itemRows, error: itemError } = await db.from("quote_items")
       .select("product_code,code,model,description,quantity,line_total,total_price")
@@ -83,17 +89,10 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
       if (key) totals.set(key, (totals.get(key) || 0) + (Number(row.quantity) || 0));
     }
     const ranked = [...totals.entries()].sort((a,b) => b[1]-a[1]).slice(0,10).map(([key]) => key);
-    if (!ranked.length) { setTopProducts([]); return; }
-    const { data: catalog, error: productError } = await db.from("products")
-      .select("id,name,brand,code,sku,price,description,image_url,category_principal")
-      .eq("company_id", profile.company_id).limit(5000);
-    if (productError) throw productError;
     const byKey = new Map<string, Product>();
     for (const p of catalog || []) for (const k of [p.code,p.sku,p.name].filter(Boolean)) byKey.set(String(k).trim().toLowerCase(), p);
     const matched = ranked.map(k => byKey.get(k)).filter(Boolean) as Product[];
     setTopProducts(matched);
-    const categoryMatches = (catalog || []).filter((p: any) => /painel solar|telha|inversor/i.test(`${p.name || ""} ${p.category_principal || ""}`)).slice(0, 12);
-    setCategoryShortcuts(categoryMatches);
   };
 
   useEffect(() => {
