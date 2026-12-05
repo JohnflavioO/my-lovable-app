@@ -64,7 +64,7 @@ function extractClientName(question: string) {
 }
 function extractQuotePreview(question: string, product: any) {
   const quantityMatch = question.match(/\b(?:são|serão|quantidade(?:\s+de)?)\s+0*(\d+)\b/i) || question.match(/\b0*(\d+)\s+(?:unidades?|peças?)\b/i);
-  const discountMatch = question.match(/\b(\d{1,2}(?:[,.]\d{1,2})?)\s*%\s*(?:de\s*)?desconto\b/i) || question.match(/\bdesconto\s+(?:de\s*)?(\d{1,2}(?:[,.]\d{1,2})?)\s*%/i);
+  const discountMatch = question.match(/\b(\d{1,2}(?:[,.]\d{1,2})?)\s*%\s*(?:de\s*)?desconto\b/i) || question.match(/\bdesconto(?:\s+aplicado)?\s+(?:de\s*)?(\d{1,2}(?:[,.]\d{1,2})?)\s*%/i);
   const installmentsMatch = question.match(/\b(?:em|pagamento\s+em)\s+0*(\d{1,2})\s*x\b/i);
   const quantity = quantityMatch ? Number(quantityMatch[1]) : null;
   const discountPercent = discountMatch ? Number(discountMatch[1].replace(",", ".")) : null;
