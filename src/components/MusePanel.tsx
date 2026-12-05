@@ -144,7 +144,7 @@ export default function MusePanel() {
   const send = async () => {
     const text = question.trim();
     if (!text || sending) return;
-    if (pendingQuote && /^(?:pode criar(?: o orçamento)?|confirmo(?: a criação)?|confirma(?:r)?(?: a criação)?|sim, pode criar|autorizo)[.!\\s]*$/i.test(text)) {
+    if (pendingQuote && /^(?:pode criar(?: o orçamento)?|confirmo(?: a criação)?|confirma(?:r)?(?: a criação)?|sim, pode criar|autorizo)[.!]?$/i.test(text)) {
       await confirmPendingQuote(text);
       return;
     }
