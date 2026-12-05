@@ -1,122 +1,295 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Search, Plus, Trash2, Loader2, CheckCircle2, ArrowLeft, Eye } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Plus, Search, Trash2, Loader2, CheckCircle2, FileDown, MessageCircle, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
+import { generateQuotePdf } from "@/lib/generateQuotePdf";
 
-const API = "https://eaaktxdmgewpjyimzvbc.supabase.co/functions/v1/muse-api";
-const money = (n: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(n || 0);
-type Client = { id: string; name: string; company_name?: string; phone?: string; contact_phone?: string };
+const db = supabase as any;
+const JOHN_FLAVIO_ID = "8e85ce2b-4169-407c-b243-a3537a503526";
+const money = (n: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(n) || 0);
+const phoneDigits = (v: string) => String(v || "").replace(/\\D/g, "");
+type Client = { id: string; name: string; company_name?: string; phone?: string; contact_phone?: string; created_at?: string };
 type Product = { id: string; name: string; brand?: string; code?: string; sku?: string; price?: number; description?: string; image_url?: string };
 type Item = { product: Product; quantity: number; price: number; discount: number };
 
 export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", className = "" }: { triggerLabel?: string; className?: string }) {
+  const { user, profile } = useAuth();
+  const enabled = user?.id === JOHN_FLAVIO_ID;
   const [open, setOpen] = useState(false);
-  const [step, setStep] = useState<"edit" | "preview" | "saved">("edit");
   const [clientQuery, setClientQuery] = useState("");
   const [clients, setClients] = useState<Client[]>([]);
   const [client, setClient] = useState<Client | null>(null);
+  const [showNewClient, setShowNewClient] = useState(false);
+  const [newClientName, setNewClientName] = useState("");
+  const [newClientPhone, setNewClientPhone] = useState("");
   const [productQuery, setProductQuery] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
+  const [topProducts, setTopProducts] = useState<Product[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [validity, setValidity] = useState("15 dias");
-  const [paymentMethod, setPaymentMethod] = useState("PIX");
-  const [paymentTerms, setPaymentTerms] = useState("");
-  const [deadline, setDeadline] = useState("");
   const [notes, setNotes] = useState("");
+  const [globalDiscountType, setGlobalDiscountType] = useState<"percent" | "amount">("percent");
+  const [globalDiscount, setGlobalDiscount] = useState("0");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<any>(null);
+  const [createdItems, setCreatedItems] = useState<any[]>([]);
+  const [createdClient, setCreatedClient] = useState<any>(null);
 
-  const subtotal = useMemo(() => items.reduce((s, i) => s + i.quantity * i.price, 0), [items]);
-  const total = useMemo(() => items.reduce((s, i) => s + i.quantity * i.price * (1 - i.discount / 100), 0), [items]);
-  const discountTotal = subtotal - total;
+  const itemSubtotal = useMemo(() => items.reduce((sum, i) => sum + i.quantity * i.price, 0), [items]);
+  const itemDiscount = useMemo(() => items.reduce((sum, i) => sum + i.quantity * i.price * (i.discount / 100), 0), [items]);
+  const subtotal = itemSubtotal - itemDiscount;
+  const requestedDiscount = Math.max(0, Number(globalDiscount) || 0);
+  const discountAmount = Math.min(subtotal, globalDiscountType === "percent" ? subtotal * Math.min(requestedDiscount, 100) / 100 : requestedDiscount);
+  const total = Math.max(0, subtotal - discountAmount);
+  const discountPercentForDb = subtotal > 0 ? (discountAmount / subtotal) * 100 : 0;
 
-  const request = async (path: string, body?: unknown) => {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session?.access_token) throw new Error("Sua sessão expirou. Entre novamente no CRM.");
-    const response = await fetch(API + path, {
-      method: body ? "POST" : "GET",
-      headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    const json = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(json?.error?.message || "Não foi possível concluir a solicitação.");
-    return json;
+  const loadRecentClients = async () => {
+    if (!user?.id) return;
+    const { data, error: queryError } = await db.from("clients")
+      .select("id,name,company_name,phone,contact_phone,created_at")
+      .eq("created_by", user.id)
+      .order("created_at", { ascending: false })
+      .limit(8);
+    if (queryError) throw queryError;
+    setClients(data || []);
   };
+
+  const loadTopProducts = async () => {
+    if (!user?.id || !profile?.company_id) return;
+    const { data: quoteRows, error: quoteError } = await db.from("quotes")
+      .select("id").eq("created_by", user.id)
+      .in("status", ["approved", "aprovado"]).order("created_at", { ascending: false }).limit(1000);
+    if (quoteError) throw quoteError;
+    const ids = (quoteRows || []).map((q: any) => q.id);
+    if (!ids.length) { setTopProducts([]); return; }
+    const { data: itemRows, error: itemError } = await db.from("quote_items")
+      .select("product_code,code,model,description,quantity,line_total,total_price")
+      .in("quote_id", ids).limit(10000);
+    if (itemError) throw itemError;
+    const totals = new Map<string, number>();
+    for (const row of itemRows || []) {
+      const key = String(row.product_code || row.code || row.model || row.description || "").trim().toLowerCase();
+      if (key) totals.set(key, (totals.get(key) || 0) + (Number(row.quantity) || 0));
+    }
+    const ranked = [...totals.entries()].sort((a,b) => b[1]-a[1]).slice(0,10).map(([key]) => key);
+    if (!ranked.length) { setTopProducts([]); return; }
+    const { data: catalog, error: productError } = await db.from("products")
+      .select("id,name,brand,code,sku,price,description,image_url")
+      .eq("company_id", profile.company_id).limit(5000);
+    if (productError) throw productError;
+    const byKey = new Map<string, Product>();
+    for (const p of catalog || []) for (const k of [p.code,p.sku,p.name].filter(Boolean)) byKey.set(String(k).trim().toLowerCase(), p);
+    const matched = ranked.map(k => byKey.get(k)).filter(Boolean) as Product[];
+    setTopProducts(matched);
+  };
+
+  useEffect(() => {
+    if (!open || !enabled) return;
+    setLoading(true); setError("");
+    Promise.all([loadRecentClients(), loadTopProducts()])
+      .catch((e: any) => { setError(e?.message || "Não foi possível carregar seus dados."); })
+      .finally(() => setLoading(false));
+  }, [open, enabled, user?.id, profile?.company_id]);
 
   const searchClients = async (value: string) => {
     setClientQuery(value); setError("");
-    if (value.trim().length < 2) { setClients([]); return; }
+    if (value.trim().length < 2) { await loadRecentClients(); return; }
     setLoading(true);
-    try { const r = await request("/clientes?q=" + encodeURIComponent(value.trim())); setClients(r.data || []); }
-    catch (e: any) { setError(e.message); }
+    try {
+      const safe = value.trim().replace(/[%,()]/g, "");
+      const { data, error: queryError } = await db.from("clients")
+        .select("id,name,company_name,phone,contact_phone,created_at")
+        .eq("created_by", user?.id)
+        .or(`name.ilike.%${safe}%,company_name.ilike.%${safe}%,phone.ilike.%${safe}%,contact_phone.ilike.%${safe}%`)
+        .order("created_at", { ascending: false }).limit(20);
+      if (queryError) throw queryError;
+      setClients(data || []);
+    } catch (e: any) { setError(e.message || "Falha ao buscar clientes."); }
     finally { setLoading(false); }
   };
+
+  const createClient = async () => {
+    const name = newClientName.trim();
+    const phone = newClientPhone.trim();
+    if (!name || !phone) { setError("Informe nome e telefone/WhatsApp."); return; }
+    setSaving(true); setError("");
+    try {
+      const { data, error: insertError } = await db.from("clients").insert({
+        name, company_name: name, phone, contact_phone: phone, is_whatsapp: true,
+        created_by: user?.id, salesperson_id: user?.id, company_id: profile?.company_id || null,
+      }).select("id,name,company_name,phone,contact_phone,created_at").single();
+      if (insertError) throw insertError;
+      setClient(data); setClients([data, ...clients]); setShowNewClient(false);
+      setNewClientName(""); setNewClientPhone("");
+      toast.success("Cliente criado na sua carteira.");
+    } catch (e: any) { setError(e.message || "Não foi possível criar o cliente."); }
+    finally { setSaving(false); }
+  };
+
   const searchProducts = async (value: string) => {
     setProductQuery(value); setError("");
     if (value.trim().length < 2) { setProducts([]); return; }
     setLoading(true);
-    try { const r = await request("/produtos?q=" + encodeURIComponent(value.trim())); setProducts(r.data || []); }
-    catch (e: any) { setError(e.message); }
+    try {
+      const safe = value.trim().replace(/[%,()]/g, "");
+      let query = db.from("products").select("id,name,brand,code,sku,price,description,image_url")
+        .eq("company_id", profile?.company_id).ilike("name", `%${safe}%`).order("name").limit(30);
+      const { data, error: queryError } = await query;
+      if (queryError) throw queryError;
+      setProducts(data || []);
+    } catch (e: any) { setError(e.message || "Falha ao buscar produtos."); }
     finally { setLoading(false); }
   };
+
   const addProduct = (p: Product) => {
     setItems(prev => {
       const existing = prev.find(x => x.product.id === p.id);
-      if (existing) return prev.map(x => x.product.id === p.id ? { ...x, quantity: x.quantity + 1 } : x);
-      return [...prev, { product: p, quantity: 1, price: Number(p.price) || 0, discount: 0 }];
+      return existing ? prev.map(x => x.product.id === p.id ? { ...x, quantity: x.quantity + 1 } : x)
+        : [...prev, { product: p, quantity: 1, price: Number(p.price) || 0, discount: 0 }];
     });
     setProducts([]); setProductQuery("");
   };
   const updateItem = (id: string, patch: Partial<Item>) => setItems(prev => prev.map(x => x.product.id === id ? { ...x, ...patch } : x));
-  const reset = () => { setStep("edit"); setClientQuery(""); setClients([]); setClient(null); setProductQuery(""); setProducts([]); setItems([]); setValidity("15 dias"); setPaymentMethod("PIX"); setPaymentTerms(""); setDeadline(""); setNotes(""); setError(""); setCreated(null); };
-  const confirm = async () => {
+
+  const reset = () => {
+    setClientQuery(""); setClients([]); setClient(null); setShowNewClient(false);
+    setNewClientName(""); setNewClientPhone(""); setProductQuery(""); setProducts([]);
+    setItems([]); setValidity("15 dias"); setNotes(""); setGlobalDiscount("0");
+    setGlobalDiscountType("percent"); setError(""); setCreated(null); setCreatedItems([]); setCreatedClient(null);
+  };
+
+  const saveQuote = async () => {
     setError("");
-    if (!client) return setError("Selecione um cliente da sua carteira.");
-    if (!items.length) return setError("Adicione pelo menos um produto.");
-    if (items.some(i => !Number.isInteger(i.quantity) || i.quantity <= 0 || !Number.isFinite(i.price) || i.price <= 0 || i.discount < 0 || i.discount > 100)) return setError("Revise quantidade, preço e desconto dos itens.");
+    if (!client) { setError("Selecione ou cadastre um cliente da sua carteira."); return; }
+    if (!items.length) { setError("Adicione pelo menos um item."); return; }
+    if (items.some(i => !Number.isInteger(i.quantity) || i.quantity < 1 || !Number.isFinite(i.price) || i.price <= 0 || i.discount < 0 || i.discount > 100)) {
+      setError("Confira quantidades, preços e descontos dos itens."); return;
+    }
+    if (discountAmount < 0 || discountAmount > subtotal) { setError("O desconto total não pode superar o subtotal."); return; }
     setSaving(true);
     try {
-      const result = await request("/orcamentos", {
-        client_id: client.id, proposal_validity: validity || "15 dias", payment_method: paymentMethod,
-        payment_terms: paymentTerms, shipping_deadline: deadline, notes,
-        items: items.map(i => ({ model: i.product.name, brand: i.product.brand, product_code: i.product.code || i.product.sku, quantity: i.quantity, price: i.price, discount_percent: i.discount, specifications: i.product.description || "" }))
+      const [{ data: clientCheck, error: clientError }, { data: productCheck, error: productError }] = await Promise.all([
+        db.from("clients").select("id,name,company_name,phone,contact_phone,created_by").eq("id", client.id).eq("created_by", user?.id).maybeSingle(),
+        db.from("products").select("id").eq("company_id", profile?.company_id).in("id", items.map(i => i.product.id)),
+      ]);
+      if (clientError) throw clientError;
+      if (!clientCheck) throw new Error("O cliente não pertence à sua carteira.");
+      if (productError) throw productError;
+      if ((productCheck || []).length !== items.length) throw new Error("Um ou mais produtos não pertencem ao catálogo da sua empresa.");
+      const now = new Date();
+      const lineItems = items.map((i, index) => {
+        const unitTotal = i.price * (1 - i.discount / 100);
+        const lineTotal = unitTotal * i.quantity;
+        return {
+          item_number: index + 1, product_code: i.product.code || i.product.sku || "",
+          code: i.product.code || i.product.sku || "", quantity: i.quantity, model: i.product.name,
+          description: i.product.name, brand: i.product.brand || "", specifications: i.product.description || "",
+          unit_price: i.price, discount_percent: i.discount, unit_total: unitTotal, line_total: lineTotal,
+          total_price: lineTotal, image_url: i.product.image_url || null, is_gift: false, description_layout: "compact",
+        };
       });
-      setCreated(result.data); setStep("saved"); toast.success("Orçamento rápido criado com sucesso.");
-    } catch (e: any) { setError(e.message); }
-    finally { setSaving(false); }
+      const payload = {
+        client_id: client.id, client_name: clientCheck.company_name || clientCheck.name,
+        salesperson: profile?.full_name || "John Flavio", salesperson_id: user?.id,
+        status: "pre_venda", created_by: user?.id, company_id: profile?.company_id || null,
+        quote_date: now.toISOString().slice(0,10), proposal_validity: validity.trim() || "15 dias",
+        notes: notes.trim() || null, discount: discountPercentForDb,
+        total: total, total_amount: total, shipping_cost: 0, payment_status: "pendente",
+      };
+      const { data: quote, error: quoteError } = await db.from("quotes").insert(payload).select("*").single();
+      if (quoteError) throw quoteError;
+      const { error: itemsError } = await db.from("quote_items").insert(lineItems.map(i => ({ ...i, quote_id: quote.id })));
+      if (itemsError) {
+        await db.from("quotes").delete().eq("id", quote.id).eq("created_by", user?.id);
+        throw itemsError;
+      }
+      setCreated(quote); setCreatedItems(lineItems); setCreatedClient(clientCheck);
+      toast.success("Orçamento rápido salvo como Pré-venda.");
+    } catch (e: any) {
+      setError(e.message || "Não foi possível salvar o orçamento.");
+    } finally { setSaving(false); }
   };
+
+  const generatePdf = async () => {
+    if (!created) return;
+    try {
+      const pdf = await generateQuotePdf({ ...created, quick_quote: true }, createdItems, createdClient, { returnBlob: true });
+      if (!(pdf instanceof Blob) || !pdf.size) throw new Error("PDF vazio ou inválido.");
+      const url = URL.createObjectURL(pdf);
+      const tab = window.open(url, "_blank");
+      if (!tab) {
+        const a = document.createElement("a"); a.href = url; a.download = `${created.quote_number || "orcamento"}.pdf`; a.click();
+      }
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e: any) { toast.error("Não foi possível gerar o PDF.", { description: e.message }); }
+  };
+
+  const sendWhatsApp = async () => {
+    if (!created || !createdClient) return;
+    const phone = phoneDigits(createdClient.phone || createdClient.contact_phone || "");
+    if (!phone) { toast.error("Este cliente não possui telefone cadastrado."); return; }
+    try {
+      const { error: updateError } = await db.from("quotes").update({ status: "sent" })
+        .eq("id", created.id).eq("created_by", user?.id);
+      if (updateError) throw updateError;
+      const url = `${window.location.origin}/quote/${created.public_token}`;
+      const message = `Olá, ${createdClient.company_name || createdClient.name}! Segue a proposta MCI Store nº ${created.quote_number}. Total: ${money(Number(created.total_amount))}. Validade: ${created.proposal_validity || validity}. Consulte o orçamento e PDF neste link: ${url}`;
+      window.open(`https://wa.me/55${phone.replace(/^55/, "")}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+      setCreated((prev: any) => ({ ...prev, status: "sent" }));
+      toast.success("Proposta marcada como enviada. Confirme o envio na conversa do WhatsApp.");
+    } catch (e: any) { toast.error("Não foi possível preparar o WhatsApp.", { description: e.message }); }
+  };
+
+  if (!enabled) return null;
 
   return <>
     <Button className={className} onClick={() => { reset(); setOpen(true); }}><Plus className="h-4 w-4 mr-2" />{triggerLabel}</Button>
-    <Dialog open={open} onOpenChange={v => { if (!v && saving) return; setOpen(v); }}>
-      <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>{step === "preview" ? "Prévia do orçamento" : step === "saved" ? "Orçamento criado" : "Orçamento rápido"}</DialogTitle></DialogHeader>
-        {step === "saved" ? <div className="py-10 text-center space-y-3"><CheckCircle2 className="h-12 w-12 text-emerald-600 mx-auto" /><h3 className="text-xl font-semibold">Orçamento {created?.quote_number || ""} criado</h3><p className="text-sm text-muted-foreground">Cliente: {client?.company_name || client?.name} · Total: {money(total)}</p><p className="text-xs text-muted-foreground">Criado por John Flavio · {created?.created_at ? new Date(created.created_at).toLocaleString("pt-BR") : new Date().toLocaleString("pt-BR")}</p><Button onClick={() => setOpen(false)}>Concluir</Button></div> :
-        step === "preview" ? <div className="space-y-5">
-          <div className="border rounded-xl p-5 space-y-3 bg-white text-slate-900"><div className="flex justify-between border-b pb-3"><div><h2 className="text-xl font-bold">MCI · ORÇAMENTO</h2><p className="text-sm">Proposta comercial</p></div><div className="text-right text-sm">Emissão: {new Date().toLocaleDateString("pt-BR")}<br/>Validade: {validity}</div></div>
-          <div><b>Cliente:</b> {client?.company_name || client?.name}<br/><span className="text-sm">{client?.phone || client?.contact_phone || ""}</span></div>
-          <table className="w-full text-sm"><thead><tr className="border-b"><th className="text-left py-2">Produto</th><th>Qtd.</th><th>Preço</th><th>Desc.</th><th className="text-right">Total</th></tr></thead><tbody>{items.map(i=><tr className="border-b" key={i.product.id}><td className="py-2">{i.product.name}<div className="text-xs text-slate-500">{i.product.brand || ""} {i.product.code || i.product.sku || ""}</div></td><td className="text-center">{i.quantity}</td><td className="text-center">{money(i.price)}</td><td className="text-center">{i.discount}%</td><td className="text-right">{money(i.quantity*i.price*(1-i.discount/100))}</td></tr>)}</tbody></table>
-          <div className="ml-auto max-w-xs space-y-1 text-sm"><div className="flex justify-between"><span>Subtotal</span><b>{money(subtotal)}</b></div><div className="flex justify-between"><span>Desconto total</span><b>{money(discountTotal)}</b></div><div className="flex justify-between text-lg border-t pt-2"><b>Total final</b><b>{money(total)}</b></div></div>
-          <div className="border-t pt-3 text-sm space-y-1"><p><b>Pagamento:</b> {paymentMethod} {paymentTerms && "· " + paymentTerms}</p><p><b>Prazo:</b> {deadline || "A combinar"}</p>{notes && <p><b>Observações:</b> {notes}</p>}<p><b>Responsável:</b> John Flavio</p></div></div>
-          <div className="flex justify-between"><Button variant="outline" onClick={()=>setStep("edit")}><ArrowLeft className="h-4 w-4 mr-2"/>Voltar e editar</Button><Button onClick={confirm} disabled={saving}>{saving?<Loader2 className="h-4 w-4 mr-2 animate-spin"/>:<CheckCircle2 className="h-4 w-4 mr-2"/>}Confirmar e criar orçamento</Button></div>
-        </div> :
-        <div className="space-y-5">
-          <section className="space-y-2"><Label>1. Cliente da minha carteira</Label>{client ? <div className="flex items-center justify-between rounded-lg border p-3"><div><b>{client.company_name || client.name}</b><p className="text-xs text-muted-foreground">{client.phone || client.contact_phone || ""}</p></div><Button size="sm" variant="ghost" onClick={()=>{setClient(null);setClientQuery("");}}>Trocar</Button></div> : <><Input placeholder="Buscar por nome ou telefone..." value={clientQuery} onChange={e=>searchClients(e.target.value)}/>{clients.length>0&&<div className="border rounded-lg max-h-40 overflow-y-auto">{clients.map(c=><button key={c.id} className="block w-full text-left p-3 hover:bg-muted border-b last:border-0" onClick={()=>{setClient(c);setClients([]);}}><b className="text-sm">{c.company_name || c.name}</b><span className="block text-xs text-muted-foreground">{c.phone || c.contact_phone || ""}</span></button>)}</div>}</>}</section>
-          <section className="space-y-2"><Label>2. Produtos</Label><Input placeholder="Buscar produto por nome..." value={productQuery} onChange={e=>searchProducts(e.target.value)}/>{products.length>0&&<div className="border rounded-lg max-h-48 overflow-y-auto">{products.map(p=><button key={p.id} className="w-full text-left p-3 hover:bg-muted border-b last:border-0 flex justify-between gap-3" onClick={()=>addProduct(p)}><span><b className="text-sm">{p.name}</b><span className="block text-xs text-muted-foreground">{p.brand || "Sem marca"} · Código: {p.code || p.sku || "—"}</span></span><span className="text-sm font-semibold">{money(Number(p.price)||0)} <Plus className="inline h-3 w-3"/></span></button>)}</div>}</section>
-          {items.length>0&&<section className="space-y-2"><Label>3. Itens do orçamento</Label><div className="space-y-2">{items.map(i=><div key={i.product.id} className="grid grid-cols-1 md:grid-cols-[1fr_90px_130px_100px_36px] gap-2 items-end border rounded-lg p-3"><div><b className="text-sm">{i.product.name}</b><p className="text-xs text-muted-foreground">{i.product.brand} · {i.product.code || i.product.sku}</p></div><div><Label className="text-xs">Quantidade</Label><Input type="number" min="1" value={i.quantity} onChange={e=>updateItem(i.product.id,{quantity:Number(e.target.value)})}/></div><div><Label className="text-xs">Preço unitário</Label><Input type="number" min="0" step="0.01" value={i.price} onChange={e=>updateItem(i.product.id,{price:Number(e.target.value)})}/></div><div><Label className="text-xs">Desconto %</Label><Input type="number" min="0" max="100" step="0.01" value={i.discount} onChange={e=>updateItem(i.product.id,{discount:Number(e.target.value)})}/></div><Button variant="ghost" size="icon" onClick={()=>setItems(prev=>prev.filter(x=>x.product.id!==i.product.id))}><Trash2 className="h-4 w-4"/></Button><div className="md:col-span-5 text-right text-sm font-semibold">{money(i.quantity*i.price*(1-i.discount/100))}</div></div>)}</div><div className="grid grid-cols-3 gap-3 rounded-lg bg-muted p-4 text-sm"><div>Subtotal<b className="block">{money(subtotal)}</b></div><div>Desconto<b className="block">{money(discountTotal)}</b></div><div>Total final<b className="block text-lg">{money(total)}</b></div></div></section>}
-          <section className="grid grid-cols-1 md:grid-cols-2 gap-3"><div><Label>4. Validade da proposta</Label><Input value={validity} onChange={e=>setValidity(e.target.value)} placeholder="15 dias"/></div><div><Label>Forma de pagamento</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value)}><option>PIX</option><option>Cartão</option><option>Boleto</option><option>Transferência</option><option>A combinar</option></select></div><div><Label>Prazo / entrega</Label><Input value={deadline} onChange={e=>setDeadline(e.target.value)} placeholder="Ex.: imediato, 5 dias úteis..."/></div><div><Label>Condição de pagamento</Label><Input value={paymentTerms} onChange={e=>setPaymentTerms(e.target.value)} placeholder="Ex.: à vista ou 3x sem juros"/></div><div className="md:col-span-2"><Label>Observações</Label><Textarea value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Informações adicionais..."/></div></section>
-          {error&&<div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</div>}
-          <div className="flex justify-end"><Button onClick={()=>{setError("");if(!client||!items.length||items.some(i=>i.quantity<=0||i.price<=0)){setError("Selecione um cliente, adicione um produto e informe quantidade e preço maiores que zero.");return;}setStep("preview");}}><Eye className="h-4 w-4 mr-2"/>Conferir prévia</Button></div>
+    <Dialog open={open} onOpenChange={v => { if (!saving) setOpen(v); }}>
+      <DialogContent className="max-w-6xl max-h-[94vh] overflow-y-auto">
+        <DialogHeader><DialogTitle>Orçamento rápido · MCI Store</DialogTitle></DialogHeader>
+        {created ? <div className="py-8 space-y-5">
+          <div className="text-center space-y-2"><CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600"/><h3 className="text-xl font-semibold">Orçamento {created.quote_number} salvo</h3><p className="text-sm text-muted-foreground">Pré-venda · {money(Number(created.total_amount))} · criado em {new Date(created.created_at).toLocaleString("pt-BR")}</p></div>
+          <div className="flex flex-col sm:flex-row justify-center gap-3"><Button onClick={generatePdf}><FileDown className="mr-2 h-4 w-4"/>Gerar PDF</Button><Button variant="outline" onClick={sendWhatsApp}><MessageCircle className="mr-2 h-4 w-4"/>Enviar no WhatsApp</Button></div>
+          <p className="text-center text-xs text-muted-foreground">O WhatsApp será aberto com a mensagem preenchida. Revise e confirme o envio manualmente.</p>
+          <div className="flex justify-center"><Button variant="ghost" onClick={() => setOpen(false)}>Concluir</Button></div>
+        </div> : <div className="grid gap-5 lg:grid-cols-3">
+          <section className="space-y-3 rounded-xl border p-4">
+            <div><h3 className="font-semibold">1. Cliente</h3><p className="text-xs text-muted-foreground">Somente clientes cadastrados por você</p></div>
+            {client ? <div className="rounded-lg bg-muted p-3 flex justify-between gap-2"><div><b>{client.company_name || client.name}</b><p className="text-xs text-muted-foreground">{client.phone || client.contact_phone}</p></div><Button size="sm" variant="ghost" onClick={() => setClient(null)}><X className="h-4 w-4"/></Button></div> : <>
+              <Input placeholder="Nome ou telefone..." value={clientQuery} onChange={e => searchClients(e.target.value)}/>
+              <div className="max-h-48 overflow-y-auto space-y-1">{clients.map(c => <button key={c.id} className="w-full text-left rounded-md border p-2 hover:bg-muted" onClick={() => setClient(c)}><b className="text-sm">{c.company_name || c.name}</b><span className="block text-xs text-muted-foreground">{c.phone || c.contact_phone || "Sem telefone"}</span></button>)}</div>
+              <Button size="sm" variant="outline" className="w-full" onClick={() => setShowNewClient(v => !v)}><UserPlus className="mr-2 h-4 w-4"/>Novo cliente rápido</Button>
+              {showNewClient && <div className="space-y-2 rounded-lg border p-3"><Input placeholder="Nome do cliente" value={newClientName} onChange={e=>setNewClientName(e.target.value)}/><Input placeholder="Telefone / WhatsApp" value={newClientPhone} onChange={e=>setNewClientPhone(e.target.value)}/><Button size="sm" className="w-full" onClick={createClient} disabled={saving}>Cadastrar e selecionar</Button></div>}
+            </>}
+          </section>
+          <section className="space-y-3 rounded-xl border p-4 lg:col-span-1">
+            <div><h3 className="font-semibold">2. Itens</h3><p className="text-xs text-muted-foreground">Preço preenchido pelo catálogo da empresa</p></div>
+            <Input placeholder="Buscar produto por nome..." value={productQuery} onChange={e=>searchProducts(e.target.value)}/>
+            {products.length>0 && <div className="max-h-40 overflow-y-auto rounded-md border">{products.map(p=><button key={p.id} className="w-full border-b p-2 text-left hover:bg-muted" onClick={()=>addProduct(p)}><span className="flex justify-between gap-2"><b className="text-sm">{p.name}</b><span className="text-xs font-semibold">{money(Number(p.price))}</span></span><span className="text-xs text-muted-foreground">{p.brand || "Sem marca"} · {p.code || p.sku || "Sem código"}</span></button>)}</div>}
+            {topProducts.length>0 && <div><Label className="text-xs">Top 10 mais vendidos na sua carteira</Label><div className="mt-1 flex flex-wrap gap-1">{topProducts.map(p=><Button key={p.id} size="sm" variant="secondary" className="h-auto whitespace-normal py-1 text-xs" onClick={()=>addProduct(p)}>{p.name}</Button>)}</div></div>}
+            {items.length>0 && <div className="space-y-2">{items.map(i=><div key={i.product.id} className="space-y-2 rounded-lg border p-2"><div className="flex justify-between gap-2"><b className="text-sm">{i.product.name}</b><Button size="icon" variant="ghost" onClick={()=>setItems(prev=>prev.filter(x=>x.product.id!==i.product.id))}><Trash2 className="h-4 w-4"/></Button></div><div className="grid grid-cols-3 gap-2"><div><Label className="text-xs">Qtd.</Label><Input type="number" min="1" value={i.quantity} onChange={e=>updateItem(i.product.id,{quantity:Number(e.target.value)})}/></div><div><Label className="text-xs">Preço</Label><Input type="number" min="0.01" step="0.01" value={i.price} onChange={e=>updateItem(i.product.id,{price:Number(e.target.value)})}/></div><div><Label className="text-xs">Desc. %</Label><Input type="number" min="0" max="100" step="0.01" value={i.discount} onChange={e=>updateItem(i.product.id,{discount:Number(e.target.value)})}/></div></div><p className="text-right text-sm font-semibold">{money(i.quantity*i.price*(1-i.discount/100))}</p></div>)}</div>}
+          </section>
+          <section className="space-y-3 rounded-xl border p-4">
+            <div><h3 className="font-semibold">3. Fechamento</h3><p className="text-xs text-muted-foreground">Resumo atualizado automaticamente</p></div>
+            <div className="grid grid-cols-2 gap-2"><div><Label>Desconto total</Label><Input type="number" min="0" step="0.01" value={globalDiscount} onChange={e=>setGlobalDiscount(e.target.value)}/></div><div><Label>Tipo</Label><Select value={globalDiscountType} onValueChange={(v: "percent"|"amount")=>setGlobalDiscountType(v)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="percent">Percentual (%)</SelectItem><SelectItem value="amount">Valor (R$)</SelectItem></SelectContent></Select></div></div>
+            <div><Label>Validade</Label><Input value={validity} onChange={e=>setValidity(e.target.value)} placeholder="15 dias"/></div>
+            <div><Label>Observações</Label><Textarea value={notes} onChange={e=>setNotes(e.target.value)} rows={3}/></div>
+            <div className="rounded-lg bg-muted p-3 space-y-2 text-sm"><div className="flex justify-between"><span>Subtotal dos itens</span><b>{money(itemSubtotal)}</b></div>{itemDiscount>0&&<div className="flex justify-between"><span>Descontos por item</span><b>- {money(itemDiscount)}</b></div>}<div className="flex justify-between"><span>Subtotal após itens</span><b>{money(subtotal)}</b></div><div className="flex justify-between"><span>Desconto total</span><b>- {money(discountAmount)}</b></div><div className="flex justify-between border-t pt-2 text-lg"><b>Total</b><b>{money(total)}</b></div></div>
+            <p className="text-xs text-muted-foreground">Impostos e frete não foram acrescentados; o fluxo rápido não cria regras novas.</p>
+          </section>
+          {error && <div className="lg:col-span-3 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</div>}
+          <div className="lg:col-span-3 flex justify-end"><Button onClick={saveQuote} disabled={saving || loading || !client || !items.length || total <= 0}>{saving?<Loader2 className="mr-2 h-4 w-4 animate-spin"/>:<CheckCircle2 className="mr-2 h-4 w-4"/>}Salvar como Pré-venda</Button></div>
         </div>}
-        {loading&&<div className="text-xs text-muted-foreground flex items-center gap-2"><Loader2 className="h-3 w-3 animate-spin"/>Consultando sua carteira...</div>}
-        {error&&step!=="edit"&&<div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</div>}
+        {loading && <div className="text-xs text-muted-foreground"><Loader2 className="mr-1 inline h-3 w-3 animate-spin"/>Carregando dados da sua carteira...</div>}
       </DialogContent>
     </Dialog>
   </>;
