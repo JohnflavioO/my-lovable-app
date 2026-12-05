@@ -152,7 +152,7 @@ async function loadQuestionContext(a: any, question: string) {
       if (exact.length === 1) product = exact[0];
     } else if (!modelNumber && modelMatches.length === 1) product = modelMatches[0];
   }
-  const quoteIntent = /\b(?:crie|criar|preciso|montar|monta|faça|fazer)?\s*(?:um\s+)?orçamento\b/i.test(question);
+  const quoteIntent = /orçamento/i.test(question);
   const quotePreview = quoteIntent && client && product ? extractQuotePreview(question, product) : null;
   let quoteConfirmation: any = null;
   if (quotePreview && quotePreview.payment_method && a.userId === JOHN_FLAVIO_ID && a.authType === "session") {
