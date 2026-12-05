@@ -37,6 +37,9 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   const [items, setItems] = useState<Item[]>([]);
   const [validity, setValidity] = useState("15 dias");
   const [paymentMethod, setPaymentMethod] = useState("pix");
+  const [installments, setInstallments] = useState(1);
+  const [shippingCost, setShippingCost] = useState("0");
+  const [shippingMethod, setShippingMethod] = useState("");
   const [notes, setNotes] = useState("");
   const [globalDiscountType, setGlobalDiscountType] = useState<"percent" | "amount">("percent");
   const [globalDiscount, setGlobalDiscount] = useState("0");
@@ -54,6 +57,10 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   const requestedDiscount = Math.max(0, Number(globalDiscount) || 0);
   const discountAmount = Math.min(subtotal, globalDiscountType === "percent" ? subtotal * Math.min(requestedDiscount, 100) / 100 : requestedDiscount);
   const total = Math.max(0, subtotal - discountAmount);
+  const freightAmount = Math.max(0, Number(shippingCost) || 0);
+  const grandTotal = total + freightAmount;
+  const installmentCount = (paymentMethod === "cartao" || paymentMethod === "boleto") ? Math.max(1, installments) : 1;
+  const installmentValue = grandTotal / installmentCount;
   const discountPercentForDb = subtotal > 0 ? (discountAmount / subtotal) * 100 : 0;
 
   const loadRecentClients = async () => {
@@ -169,7 +176,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   const reset = () => {
     setClientQuery(""); setClients([]); setClient(null); setShowNewClient(false);
     setNewClientName(""); setNewClientPhone(""); setProductQuery(""); setProducts([]);
-    setItems([]); setValidity("15 dias"); setPaymentMethod("pix"); setNotes(""); setCategoryShortcuts([]); setGlobalDiscount("0");
+    setItems([]); setValidity("15 dias"); setPaymentMethod("pix"); setInstallments(1); setShippingCost("0"); setShippingMethod(""); setNotes(""); setCategoryShortcuts([]); setGlobalDiscount("0");
     setGlobalDiscountType("percent"); setError(""); setCreated(null); setCreatedItems([]); setCreatedClient(null); setWhatsAppOpened(false);
   };
 
@@ -209,8 +216,8 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
         status: "pre_venda", created_by: user?.id, company_id: profile?.company_id || null,
         quote_date: now.toISOString().slice(0,10), proposal_validity: validity.trim() || "15 dias",
         notes: notes.trim() || null, discount: discountPercentForDb,
-        total: total, total_amount: total, shipping_cost: 0, payment_status: "pendente",
-        payment_method: paymentMethod, installments: 1, payment_date: null,
+        total: grandTotal, total_amount: grandTotal, shipping_cost: freightAmount, shipping_method: shippingMethod || null, payment_status: "pendente",
+        payment_method: paymentMethod, installments: installmentCount, payment_date: null,
       };
       const { data: quote, error: quoteError } = await db.from("quotes").insert(payload).select("*").single();
       if (quoteError) throw quoteError;
@@ -303,10 +310,12 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
             <div><h3 className="font-semibold">3. Fechamento</h3><p className="text-xs text-muted-foreground">Resumo atualizado automaticamente</p></div>
             <div className="grid grid-cols-2 gap-2"><div><Label>Desconto total</Label><Input type="number" min="0" step="0.01" value={globalDiscount} onChange={e=>setGlobalDiscount(e.target.value)}/></div><div><Label>Tipo</Label><Select value={globalDiscountType} onValueChange={(v: "percent"|"amount")=>setGlobalDiscountType(v)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="percent">Percentual (%)</SelectItem><SelectItem value="amount">Valor (R$)</SelectItem></SelectContent></Select></div></div>
             <div><Label>Validade</Label><Input value={validity} onChange={e=>setValidity(e.target.value)} placeholder="15 dias"/></div>
-            <div className="space-y-1"><Label>Forma de pagamento</Label><Select value={paymentMethod} onValueChange={setPaymentMethod}><SelectTrigger><SelectValue placeholder="Selecionar forma de pagamento"/></SelectTrigger><SelectContent>{PAYMENT_METHOD_OPTIONS.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent></Select></div>
+            <div className="space-y-1"><Label>Forma de pagamento</Label><Select value={paymentMethod} onValueChange={v => { setPaymentMethod(v); setInstallments(1); }}><SelectTrigger><SelectValue placeholder="Selecionar forma de pagamento"/></SelectTrigger><SelectContent>{PAYMENT_METHOD_OPTIONS.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent></Select></div>
+            {(paymentMethod === "cartao" || paymentMethod === "boleto") && <div className="space-y-1"><Label>Parcelas</Label><Select value={String(installments)} onValueChange={v => setInstallments(Number(v))}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{Array.from({length: paymentMethod === "cartao" ? 10 : 20}, (_, i) => i + 1).map(n => <SelectItem key={n} value={String(n)}>{n}x</SelectItem>)}</SelectContent></Select><p className="text-xs text-muted-foreground">{installmentCount}x de {money(installmentValue)}</p></div>}
+            <div className="grid grid-cols-2 gap-2"><div className="space-y-1"><Label>Valor do frete</Label><Input type="number" min="0" step="0.01" value={shippingCost} onChange={e=>setShippingCost(e.target.value)}/></div><div className="space-y-1"><Label>Método de entrega</Label><Select value={shippingMethod} onValueChange={setShippingMethod}><SelectTrigger><SelectValue placeholder="Selecionar método"/></SelectTrigger><SelectContent><SelectItem value="correios">Correios</SelectItem><SelectItem value="mao_propria">Mão Própria</SelectItem><SelectItem value="retirada">Retirada</SelectItem><SelectItem value="transportadora">Transportadora</SelectItem></SelectContent></Select></div></div>
             <div><Label>Observações</Label><Textarea value={notes} onChange={e=>setNotes(e.target.value)} rows={3}/></div>
-            <div className="rounded-lg bg-muted p-3 space-y-2 text-sm"><div className="flex justify-between"><span>Subtotal dos itens</span><b>{money(itemSubtotal)}</b></div>{itemDiscount>0&&<div className="flex justify-between"><span>Descontos por item</span><b>- {money(itemDiscount)}</b></div>}<div className="flex justify-between"><span>Subtotal após itens</span><b>{money(subtotal)}</b></div><div className="flex justify-between"><span>Desconto total</span><b>- {money(discountAmount)}</b></div><div className="flex justify-between border-t pt-2 text-lg"><b>Total</b><b>{money(total)}</b></div></div>
-            <p className="text-xs text-muted-foreground">Impostos e frete não foram acrescentados; o fluxo rápido não cria regras novas.</p>
+            <div className="rounded-lg bg-muted p-3 space-y-2 text-sm"><div className="flex justify-between"><span>Subtotal dos itens</span><b>{money(itemSubtotal)}</b></div>{itemDiscount>0&&<div className="flex justify-between"><span>Descontos por item</span><b>- {money(itemDiscount)}</b></div>}<div className="flex justify-between"><span>Subtotal após itens</span><b>{money(subtotal)}</b></div><div className="flex justify-between"><span>Desconto total</span><b>- {money(discountAmount)}</b></div><div className="flex justify-between"><span>Frete</span><b>{money(freightAmount)}</b></div><div className="flex justify-between border-t pt-2 text-lg"><b>Total</b><b>{money(grandTotal)}</b></div>{installmentCount > 1 && <div className="flex justify-between text-xs text-muted-foreground"><span>{installmentCount} parcelas de</span><b>{money(installmentValue)}</b></div>}</div>
+            <p className="text-xs text-muted-foreground">O frete é somado ao total; as parcelas apenas dividem o valor final, sem alterar o preço do orçamento.</p>
           </section>
           {error && <div className="lg:col-span-3 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</div>}
           <div className="lg:col-span-3 flex justify-end"><Button onClick={saveQuote} disabled={saving || loading || !client || !items.length || total <= 0}>{saving?<Loader2 className="mr-2 h-4 w-4 animate-spin"/>:<CheckCircle2 className="mr-2 h-4 w-4"/>}Salvar como Pré-venda</Button></div>
