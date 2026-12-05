@@ -32,6 +32,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   const [productQuery, setProductQuery] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [topProducts, setTopProducts] = useState<Product[]>([]);
+  const [categoryShortcuts, setCategoryShortcuts] = useState<Product[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [validity, setValidity] = useState("15 dias");
   const [notes, setNotes] = useState("");
@@ -84,13 +85,15 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
     const ranked = [...totals.entries()].sort((a,b) => b[1]-a[1]).slice(0,10).map(([key]) => key);
     if (!ranked.length) { setTopProducts([]); return; }
     const { data: catalog, error: productError } = await db.from("products")
-      .select("id,name,brand,code,sku,price,description,image_url")
+      .select("id,name,brand,code,sku,price,description,image_url,category_principal")
       .eq("company_id", profile.company_id).limit(5000);
     if (productError) throw productError;
     const byKey = new Map<string, Product>();
     for (const p of catalog || []) for (const k of [p.code,p.sku,p.name].filter(Boolean)) byKey.set(String(k).trim().toLowerCase(), p);
     const matched = ranked.map(k => byKey.get(k)).filter(Boolean) as Product[];
     setTopProducts(matched);
+    const categoryMatches = (catalog || []).filter((p: any) => /painel solar|telha|inversor/i.test(`${p.name || ""} ${p.category_principal || ""}`)).slice(0, 12);
+    setCategoryShortcuts(categoryMatches);
   };
 
   useEffect(() => {
@@ -164,7 +167,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   const reset = () => {
     setClientQuery(""); setClients([]); setClient(null); setShowNewClient(false);
     setNewClientName(""); setNewClientPhone(""); setProductQuery(""); setProducts([]);
-    setItems([]); setValidity("15 dias"); setNotes(""); setGlobalDiscount("0");
+    setItems([]); setValidity("15 dias"); setNotes(""); setCategoryShortcuts([]); setGlobalDiscount("0");
     setGlobalDiscountType("percent"); setError(""); setCreated(null); setCreatedItems([]); setCreatedClient(null); setWhatsAppOpened(false);
   };
 
@@ -289,6 +292,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
             <div><h3 className="font-semibold">2. Itens</h3><p className="text-xs text-muted-foreground">Preço preenchido pelo catálogo da empresa</p></div>
             <Input placeholder="Buscar produto por nome..." value={productQuery} onChange={e=>searchProducts(e.target.value)}/>
             {products.length>0 && <div className="max-h-40 overflow-y-auto rounded-md border">{products.map(p=><button key={p.id} className="w-full border-b p-2 text-left hover:bg-muted" onClick={()=>addProduct(p)}><span className="flex justify-between gap-2"><b className="text-sm">{p.name}</b><span className="text-xs font-semibold">{money(Number(p.price))}</span></span><span className="text-xs text-muted-foreground">{p.brand || "Sem marca"} · {p.code || p.sku || "Sem código"}</span></button>)}</div>}
+            {categoryShortcuts.length>0 && <div><Label className="text-xs">Atalhos de balcão · Solar, telhas e inversores</Label><div className="mt-1 flex flex-wrap gap-1">{categoryShortcuts.map(p=><Button key={p.id} size="sm" variant="outline" className="h-auto whitespace-normal py-1 text-xs" onClick={()=>addProduct(p)}>{p.name}</Button>)}</div></div>}
             {topProducts.length>0 && <div><Label className="text-xs">Top 10 mais vendidos na sua carteira</Label><div className="mt-1 flex flex-wrap gap-1">{topProducts.map(p=><Button key={p.id} size="sm" variant="secondary" className="h-auto whitespace-normal py-1 text-xs" onClick={()=>addProduct(p)}>{p.name}</Button>)}</div></div>}
             {items.length>0 && <div className="space-y-2">{items.map(i=><div key={i.product.id} className="space-y-2 rounded-lg border p-2"><div className="flex justify-between gap-2"><b className="text-sm">{i.product.name}</b><Button size="icon" variant="ghost" onClick={()=>setItems(prev=>prev.filter(x=>x.product.id!==i.product.id))}><Trash2 className="h-4 w-4"/></Button></div><div className="grid grid-cols-3 gap-2"><div><Label className="text-xs">Qtd.</Label><Input type="number" min="1" value={i.quantity} onChange={e=>updateItem(i.product.id,{quantity:Number(e.target.value)})}/></div><div><Label className="text-xs">Preço</Label><Input type="number" min="0.01" step="0.01" value={i.price} onChange={e=>updateItem(i.product.id,{price:Number(e.target.value)})}/></div><div><Label className="text-xs">Desc. %</Label><Input type="number" min="0" max="100" step="0.01" value={i.discount} onChange={e=>updateItem(i.product.id,{discount:Number(e.target.value)})}/></div></div><p className="text-right text-sm font-semibold">{money(i.quantity*i.price*(1-i.discount/100))}</p></div>)}</div>}
           </section>
