@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog';
-import { CheckCircle, XCircle, Loader2, User, Calendar, Truck, FileText, ShieldCheck, X } from 'lucide-react';
+import { CheckCircle, XCircle, Loader2, User, Calendar, Truck, FileText, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Toaster as Sonner } from '@/components/ui/sonner';
 
