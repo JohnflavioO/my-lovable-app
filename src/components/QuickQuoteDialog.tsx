@@ -7,7 +7,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Search, Trash2, Loader2, CheckCircle2, FileDown, MessageCircle, UserPlus, X } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { Plus, Search, Trash2, Loader2, CheckCircle2, FileDown, MessageCircle, UserPlus, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { generateQuotePdf } from "@/lib/generateQuotePdf";
 import { PAYMENT_METHOD_OPTIONS } from "@/lib/quotePaymentValidation";
@@ -41,6 +42,9 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   const [shippingCost, setShippingCost] = useState("0");
   const [shippingMethod, setShippingMethod] = useState("");
   const [notes, setNotes] = useState("");
+  const [expressClientType, setExpressClientType] = useState("");
+  const [expressBranchTransfer, setExpressBranchTransfer] = useState(false);
+  const [expressTransferStatus, setExpressTransferStatus] = useState("");
   const [globalDiscountType, setGlobalDiscountType] = useState<"percent" | "amount">("percent");
   const [globalDiscount, setGlobalDiscount] = useState("0");
   const [loading, setLoading] = useState(false);
@@ -177,12 +181,14 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
     setClientQuery(""); setClients([]); setClient(null); setShowNewClient(false);
     setNewClientName(""); setNewClientPhone(""); setProductQuery(""); setProducts([]);
     setItems([]); setValidity("15 dias"); setPaymentMethod("pix"); setInstallments(1); setShippingCost("0"); setShippingMethod(""); setNotes(""); setCategoryShortcuts([]); setGlobalDiscount("0");
-    setGlobalDiscountType("percent"); setError(""); setCreated(null); setCreatedItems([]); setCreatedClient(null); setWhatsAppOpened(false);
+    setGlobalDiscountType("percent"); setExpressClientType(""); setExpressBranchTransfer(false); setExpressTransferStatus(""); setError(""); setCreated(null); setCreatedItems([]); setCreatedClient(null); setWhatsAppOpened(false);
   };
 
   const saveQuote = async () => {
     setError("");
     if (!client) { setError("Selecione ou cadastre um cliente da sua carteira."); return; }
+    if (!expressClientType) { setError("Selecione o tipo do cliente."); return; }
+    if (expressBranchTransfer && !expressTransferStatus) { setError("Selecione a transferência entre filiais."); return; }
     if (!items.length) { setError("Adicione pelo menos um item."); return; }
     if (items.some(i => !Number.isInteger(i.quantity) || i.quantity < 1 || !Number.isFinite(i.price) || i.price <= 0 || i.discount < 0 || i.discount > 100)) {
       setError("Confira quantidades, preços e descontos dos itens."); return;
@@ -208,6 +214,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
           description: i.product.name, brand: i.product.brand || "", specifications: i.product.description || "",
           unit_price: i.price, discount_percent: i.discount, unit_total: unitTotal, line_total: lineTotal,
           total_price: lineTotal, image_url: i.product.image_url || null, is_gift: false, description_layout: "compact",
+          transfer_status: expressBranchTransfer ? expressTransferStatus : null,
         };
       });
       const payload = {
@@ -218,6 +225,10 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
         notes: notes.trim() || null, discount: discountPercentForDb,
         total: grandTotal, total_amount: grandTotal, shipping_cost: freightAmount, shipping_method: shippingMethod || null, payment_status: "pendente",
         payment_method: paymentMethod, installments: installmentCount, payment_date: null,
+        express_mode: true, express_client_type: expressClientType,
+        express_branch_transfer: expressBranchTransfer,
+        express_transfer_status: expressBranchTransfer ? expressTransferStatus : null,
+        is_reseller: expressClientType === "revenda",
       };
       const { data: quote, error: quoteError } = await db.from("quotes").insert(payload).select("*").single();
       if (quoteError) throw quoteError;
@@ -290,10 +301,10 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   if (!enabled) return null;
 
   return <>
-    <Button className={className} onClick={() => { reset(); setOpen(true); }}><Plus className="h-4 w-4 mr-2" />{triggerLabel}</Button>
+    <Button className={className} onClick={() => { reset(); setOpen(true); }}><Zap className="h-4 w-4 mr-2" />{triggerLabel === "Orçamento rápido" ? "Orçamento Express" : triggerLabel}</Button>
     <Dialog open={open} onOpenChange={v => { if (!saving) setOpen(v); }}>
       <DialogContent className="max-w-6xl max-h-[94vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>Orçamento rápido · MCI Store</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle className="flex items-center gap-2"><Zap className="h-5 w-5 text-amber-500"/>Orçamento Express · MCI Store</DialogTitle></DialogHeader>
         {created ? <div className="py-8 space-y-5">
           <div className="text-center space-y-2"><CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600"/><h3 className="text-xl font-semibold">Orçamento {created.quote_number} salvo</h3><p className="text-sm text-muted-foreground">Pré-venda · {money(Number(created.total_amount))} · criado em {new Date(created.created_at).toLocaleString("pt-BR")}</p></div>
           <div className="flex flex-col sm:flex-row justify-center gap-3"><Button onClick={generatePdf}><FileDown className="mr-2 h-4 w-4"/>Gerar PDF</Button><Button variant="outline" onClick={sendWhatsApp}><MessageCircle className="mr-2 h-4 w-4"/>Enviar no WhatsApp</Button></div>
@@ -321,6 +332,33 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
           </section>
           <section className="space-y-3 rounded-xl border p-4">
             <div><h3 className="font-semibold">3. Fechamento</h3><p className="text-xs text-muted-foreground">Resumo atualizado automaticamente</p></div>
+            <div className="space-y-1">
+              <Label>Tipo do cliente <span className="text-destructive">*</span></Label>
+              <Select value={expressClientType} onValueChange={setExpressClientType}>
+                <SelectTrigger><SelectValue placeholder="Selecione o tipo do cliente"/></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="pessoa_fisica">Pessoa física</SelectItem>
+                  <SelectItem value="pessoa_juridica">Pessoa jurídica</SelectItem>
+                  <SelectItem value="revenda">Revenda</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="rounded-lg border p-3 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div><Label>Transferência entre filiais</Label><p className="text-xs text-muted-foreground">Marque quando os itens vierem de outra filial</p></div>
+                <Switch checked={expressBranchTransfer} onCheckedChange={v => { setExpressBranchTransfer(v); if (!v) setExpressTransferStatus(""); }}/>
+              </div>
+              {expressBranchTransfer && <div className="space-y-1">
+                <Label>Origem e destino <span className="text-destructive">*</span></Label>
+                <Select value={expressTransferStatus} onValueChange={setExpressTransferStatus}>
+                  <SelectTrigger><SelectValue placeholder="Selecione as filiais"/></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="sc_sp">SC → SP</SelectItem>
+                    <SelectItem value="sc_ce">SC → CE</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>}
+            </div>
             <div className="grid grid-cols-2 gap-2"><div><Label>Desconto total</Label><Input type="number" min="0" step="0.01" value={globalDiscount} onChange={e=>setGlobalDiscount(e.target.value)}/></div><div><Label>Tipo</Label><Select value={globalDiscountType} onValueChange={(v: "percent"|"amount")=>setGlobalDiscountType(v)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="percent">Percentual (%)</SelectItem><SelectItem value="amount">Valor (R$)</SelectItem></SelectContent></Select></div></div>
             <div><Label>Validade</Label><Input value={validity} onChange={e=>setValidity(e.target.value)} placeholder="15 dias"/></div>
             <div className="space-y-1"><Label>Forma de pagamento</Label><Select value={paymentMethod} onValueChange={v => { setPaymentMethod(v); setInstallments(1); }}><SelectTrigger><SelectValue placeholder="Selecionar forma de pagamento"/></SelectTrigger><SelectContent>{PAYMENT_METHOD_OPTIONS.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent></Select></div>
