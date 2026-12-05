@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Sparkles, Send, Loader2, MessageSquare } from "lucide-react";
+import { Send, Loader2, MessageSquare } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,6 +11,25 @@ type MuseContext = { type: "quote" | "client" | "product"; id: string; label?: s
 type Message = { role: "user" | "assistant"; content: string };
 
 const JOHN_FLAVIO_ID = "8e85ce2b-4169-407c-b243-a3537a503526";
+
+function MicaPrism({ className }: { className: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <path d="M12 2.8 21 19.5H3L12 2.8Z" />
+      <path d="m12 2.8-1.1 16.7M12 2.8l6.2 16.7M3 19.5l7.9-7.2 7.3 7.2" />
+      <path d="m10.9 19.5 1.1-7.2" />
+    </svg>
+  );
+}
 
 export default function MusePanel() {
   const { user } = useAuth();
@@ -64,12 +83,12 @@ export default function MusePanel() {
   if (!visible) return null;
   return <>
     <Button variant="outline" size="sm" className="mr-2 gap-2 border-primary/30 text-primary hover:bg-primary/5" onClick={() => setOpen(true)}>
-      <Sparkles className="h-4 w-4" /> Pergunte à Mica
+      <MicaPrism className="h-4 w-4" /> Pergunte à Mica
     </Button>
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-[440px]">
         <SheetHeader className="border-b px-5 py-4 text-left">
-          <SheetTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-primary" /> Pergunte à Mica</SheetTitle>
+          <SheetTitle className="flex items-center gap-2"><MicaPrism className="h-5 w-5 text-primary" /> Pergunte à Mica</SheetTitle>
           <SheetDescription>Assistente do CRM MCI, restrita à sua carteira.</SheetDescription>
           <div className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
             {context ? <>Contexto: <strong>{context.type === "quote" ? "Orçamento" : context.type === "client" ? "Cliente" : "Produto"}</strong>{context.label ? " · " + context.label : ""}</> : "Sem registro selecionado. Abra um orçamento, cliente ou produto para contextualizar a pergunta."}
