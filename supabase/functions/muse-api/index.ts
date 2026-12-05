@@ -12,13 +12,25 @@ function routeOf(url: URL) { const p = url.pathname.split("/").filter(Boolean); 
 function paging(url: URL) { const page = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1); const limit = Math.max(1, Math.min(100, Number.parseInt(url.searchParams.get("limit") || "20", 10) || 20)); return { page, limit, from: (page - 1) * limit, to: page * limit - 1 }; }
 async function auth(req: Request) {
   const m = (req.headers.get("authorization") || "").match(/^Bearer\s+(.+)$/i); if (!m) return null;
-  const token = m[1].trim(); if (token.length < 32 || token.length > 256) return null;
-  const { data: cred, error: ce } = await db.from("muse_api_credentials").select("id,user_id,scopes,active,revoked_at").eq("key_hash", await hash(token)).maybeSingle();
-  if (ce || !cred || !cred.active || cred.revoked_at) return null;
-  const { data: profile, error: pe } = await db.from("profiles").select("user_id,full_name,company_id,active,deleted_at").eq("user_id", cred.user_id).maybeSingle();
+  const token = m[1].trim(); if (token.length < 32 || token.length > 4096) return null;
+  let userId: string | null = null;
+  let scopes: string[] = [];
+  const { data: cred } = await db.from("muse_api_credentials").select("id,user_id,scopes,active,revoked_at").eq("key_hash", await hash(token)).maybeSingle();
+  if (cred && cred.active && !cred.revoked_at) {
+    userId = cred.user_id;
+    scopes = cred.scopes as string[];
+    await db.from("muse_api_credentials").update({ last_used_at: new Date().toISOString() }).eq("id", cred.id);
+  } else {
+    // CRM browser session: write access is intentionally restricted to John Flavio.
+    const { data: authData, error: authError } = await db.auth.getUser(token);
+    const authenticatedId = authData?.user?.id;
+    if (authError || authenticatedId !== "8e85ce2b-4169-407c-b243-a3537a503526") return null;
+    userId = authenticatedId;
+    scopes = ["read", "write"];
+  }
+  const { data: profile, error: pe } = await db.from("profiles").select("user_id,full_name,company_id,active,deleted_at").eq("user_id", userId).maybeSingle();
   if (pe || !profile || !profile.active || profile.deleted_at || !profile.company_id) return null;
-  await db.from("muse_api_credentials").update({ last_used_at: new Date().toISOString() }).eq("id", cred.id);
-  return { userId: cred.user_id as string, companyId: profile.company_id as string, profile, scopes: cred.scopes as string[] };
+  return { userId, companyId: profile.company_id as string, profile, scopes };
 }
 const canRead = (a: any) => a.scopes.includes("read");
 Deno.serve(async (req: Request) => {
@@ -69,13 +81,13 @@ Deno.serve(async (req: Request) => {
         const qty = number(x.quantity), price = number(x.price), discount = x.discount_percent == null ? 0 : number(x.discount_percent);
         if (!model || model.length > 300) return error("Item "+(i+1)+": informe o nome/modelo (até 300 caracteres).");
         if (!Number.isInteger(qty) || qty < 1 || qty > 100000) return error("Item "+(i+1)+": quantidade inválida.");
-        if (!Number.isFinite(price) || price < 0 || price > 100000000) return error("Item "+(i+1)+": preço inválido.");
+        if (!Number.isFinite(price) || price <= 0 || price > 100000000) return error("Item "+(i+1)+": preço inválido.");
         if (!Number.isFinite(discount) || discount < 0 || discount > 100) return error("Item "+(i+1)+": desconto deve estar entre 0 e 100%.");
         const unitTotal = Math.round(price * (1-discount/100)*100)/100, lineTotal = Math.round(unitTotal*qty*100)/100;
         items.push({ item_number:i+1, description:model, model, brand:typeof x.brand==="string"?x.brand.slice(0,150):null, product_code:typeof x.product_code==="string"?x.product_code.slice(0,100):null, quantity:qty, unit_price:price, discount_percent:discount, unit_total:unitTotal, line_total:lineTotal, total_price:lineTotal, specifications:typeof x.specifications==="string"?x.specifications.slice(0,5000):null, is_gift:false, description_layout:"compact", is_presale:false });
       }
       const total = items.reduce((sum,x)=>sum+x.line_total,0);
-      const { data: quote, error: qe } = await db.from("quotes").insert({ client_id:client.id, client_name:client.company_name||client.name, salesperson:a.profile.full_name, salesperson_id:a.userId, created_by:a.userId, company_id:a.companyId, status:"draft", quote_date:new Date().toISOString().slice(0,10), total_amount:total, discount:0, proposal_validity:body.proposal_validity||null, notes:body.notes||null, source:"muse_api" }).select("id,quote_number,client_id,client_name,total_amount,status,quote_date,created_at,proposal_validity,notes").single();
+      const { data: quote, error: qe } = await db.from("quotes").insert({ client_id:client.id, client_name:client.company_name||client.name, salesperson:a.profile.full_name, salesperson_id:a.userId, created_by:a.userId, company_id:a.companyId, status:"draft", quote_date:new Date().toISOString().slice(0,10), total_amount:total, total, discount:0, proposal_validity:body.proposal_validity||"15 dias", payment_method:body.payment_method||null, payment_terms:body.payment_terms||null, shipping_deadline:body.shipping_deadline||null, notes:body.notes||null, source:"quick_quote" }).select("id,quote_number,client_id,client_name,total_amount,status,quote_date,created_at,proposal_validity,notes").single();
       if (qe || !quote) return error("Não foi possível criar o orçamento.", 500, "QUOTE_CREATE_FAILED");
       const { error: ie } = await db.from("quote_items").insert(items.map(x=>({...x,quote_id:quote.id})));
       if (ie) { await db.from("quotes").delete().eq("id",quote.id).eq("created_by",a.userId); return error("Falha ao gravar os itens; o orçamento foi revertido.",500,"QUOTE_ITEMS_CREATE_FAILED"); }
