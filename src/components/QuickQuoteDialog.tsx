@@ -43,6 +43,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   const [created, setCreated] = useState<any>(null);
   const [createdItems, setCreatedItems] = useState<any[]>([]);
   const [createdClient, setCreatedClient] = useState<any>(null);
+  const [whatsAppOpened, setWhatsAppOpened] = useState(false);
 
   const itemSubtotal = useMemo(() => items.reduce((sum, i) => sum + i.quantity * i.price, 0), [items]);
   const itemDiscount = useMemo(() => items.reduce((sum, i) => sum + i.quantity * i.price * (i.discount / 100), 0), [items]);
@@ -164,7 +165,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
     setClientQuery(""); setClients([]); setClient(null); setShowNewClient(false);
     setNewClientName(""); setNewClientPhone(""); setProductQuery(""); setProducts([]);
     setItems([]); setValidity("15 dias"); setNotes(""); setGlobalDiscount("0");
-    setGlobalDiscountType("percent"); setError(""); setCreated(null); setCreatedItems([]); setCreatedClient(null);
+    setGlobalDiscountType("percent"); setError(""); setCreated(null); setCreatedItems([]); setCreatedClient(null); setWhatsAppOpened(false);
   };
 
   const saveQuote = async () => {
@@ -222,7 +223,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   const generatePdf = async () => {
     if (!created) return;
     try {
-      const pdf = await generateQuotePdf({ ...created, quick_quote: true }, createdItems, createdClient, { returnBlob: true });
+      const pdf = await generateQuotePdf(created, createdItems, createdClient, { returnBlob: true, quickQuote: true });
       if (!(pdf instanceof Blob) || !pdf.size) throw new Error("PDF vazio ou inválido.");
       const url = URL.createObjectURL(pdf);
       const tab = window.open(url, "_blank");
@@ -238,15 +239,26 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
     const phone = phoneDigits(createdClient.phone || createdClient.contact_phone || "");
     if (!phone) { toast.error("Este cliente não possui telefone cadastrado."); return; }
     try {
-      const { error: updateError } = await db.from("quotes").update({ status: "sent" })
-        .eq("id", created.id).eq("created_by", user?.id);
-      if (updateError) throw updateError;
       const url = `${window.location.origin}/quote/${created.public_token}`;
       const message = `Olá, ${createdClient.company_name || createdClient.name}! Segue a proposta MCI Store nº ${created.quote_number}. Total: ${money(Number(created.total_amount))}. Validade: ${created.proposal_validity || validity}. Consulte o orçamento e PDF neste link: ${url}`;
       window.open(`https://wa.me/55${phone.replace(/^55/, "")}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
-      setCreated((prev: any) => ({ ...prev, status: "sent" }));
-      toast.success("Proposta marcada como enviada. Confirme o envio na conversa do WhatsApp.");
+      setWhatsAppOpened(true);
+      toast.info("Conversa aberta. Depois de enviar a mensagem no WhatsApp, confirme aqui para atualizar a etapa.");
     } catch (e: any) { toast.error("Não foi possível preparar o WhatsApp.", { description: e.message }); }
+  };
+
+  const confirmSent = async () => {
+    if (!created) return;
+    setSaving(true);
+    try {
+      const { error: updateError } = await db.from("quotes").update({ status: "sent" })
+        .eq("id", created.id).eq("created_by", user?.id);
+      if (updateError) throw updateError;
+      setCreated((prev: any) => ({ ...prev, status: "sent" }));
+      toast.success("Orçamento atualizado para Proposta Enviada.");
+    } catch (e: any) {
+      toast.error("Não foi possível atualizar a etapa.", { description: e.message });
+    } finally { setSaving(false); }
   };
 
   if (!enabled) return null;
@@ -260,6 +272,8 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
           <div className="text-center space-y-2"><CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600"/><h3 className="text-xl font-semibold">Orçamento {created.quote_number} salvo</h3><p className="text-sm text-muted-foreground">Pré-venda · {money(Number(created.total_amount))} · criado em {new Date(created.created_at).toLocaleString("pt-BR")}</p></div>
           <div className="flex flex-col sm:flex-row justify-center gap-3"><Button onClick={generatePdf}><FileDown className="mr-2 h-4 w-4"/>Gerar PDF</Button><Button variant="outline" onClick={sendWhatsApp}><MessageCircle className="mr-2 h-4 w-4"/>Enviar no WhatsApp</Button></div>
           <p className="text-center text-xs text-muted-foreground">O WhatsApp será aberto com a mensagem preenchida. Revise e confirme o envio manualmente.</p>
+          {whatsAppOpened && created.status !== "sent" && <div className="flex justify-center"><Button onClick={confirmSent} disabled={saving}>{saving?<Loader2 className="mr-2 h-4 w-4 animate-spin"/>:<CheckCircle2 className="mr-2 h-4 w-4"/>}Já enviei — marcar como Proposta Enviada</Button></div>}
+          {created.status === "sent" && <p className="text-center text-sm font-medium text-emerald-700">Etapa atualizada: Proposta Enviada</p>}
           <div className="flex justify-center"><Button variant="ghost" onClick={() => setOpen(false)}>Concluir</Button></div>
         </div> : <div className="grid gap-5 lg:grid-cols-3">
           <section className="space-y-3 rounded-xl border p-4">
