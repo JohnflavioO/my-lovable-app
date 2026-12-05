@@ -90,7 +90,7 @@ async function loadQuestionContext(a: any, question: string) {
   let clientMatch: "found" | "not_found" | "not_requested" = "not_requested";
   if (clientName) {
     const tokens = normalizeSearch(clientName).split(" ").filter(token => token.length >= 3);
-    const searchToken = tokens.sort((x, y) => y.length - x.length)[0];
+    const searchToken = tokens[tokens.length - 1];
     if (searchToken) {
       const { data, error: clientError } = await db.from("clients")
         .select("id,name,company_name,phone,contact_phone,city,state,created_by,company_id")
