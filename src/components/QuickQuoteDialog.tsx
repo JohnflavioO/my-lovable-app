@@ -15,7 +15,7 @@ import { PAYMENT_METHOD_OPTIONS } from "@/lib/quotePaymentValidation";
 const db = supabase as any;
 const JOHN_FLAVIO_ID = "8e85ce2b-4169-407c-b243-a3537a503526";
 const money = (n: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(n) || 0);
-const phoneDigits = (v: string) => String(v || "").replace(/\\D/g, "");
+const phoneDigits = (v: string) => String(v || "").replace(/\D/g, "");
 type Client = { id: string; name: string; company_name?: string; phone?: string; contact_phone?: string; created_at?: string };
 type Product = { id: string; name: string; brand?: string; code?: string; sku?: string; price?: number; description?: string; image_url?: string };
 type Item = { product: Product; quantity: number; price: number; discount: number };
@@ -236,7 +236,15 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   const generatePdf = async () => {
     if (!created) return;
     try {
-      const pdf = await generateQuotePdf(created, createdItems, createdClient, { returnBlob: true, quickQuote: true });
+      if (!created.client_id) throw new Error("O orçamento não possui cliente vinculado.");
+      const { data: fullClient, error: clientError } = await db.from("clients")
+        .select("*")
+        .eq("id", created.client_id)
+        .eq("created_by", user?.id)
+        .maybeSingle();
+      if (clientError) throw clientError;
+      if (!fullClient) throw new Error("Não foi possível carregar o cadastro completo do cliente.");
+      const pdf = await generateQuotePdf(created, createdItems, fullClient, { returnBlob: true, quickQuote: true });
       if (!(pdf instanceof Blob) || !pdf.size) throw new Error("PDF vazio ou inválido.");
       const url = URL.createObjectURL(pdf);
       const tab = window.open(url, "_blank");
@@ -249,12 +257,17 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
 
   const sendWhatsApp = async () => {
     if (!created || !createdClient) return;
-    const phone = phoneDigits(createdClient.phone || createdClient.contact_phone || "");
-    if (!phone) { toast.error("Este cliente não possui telefone cadastrado."); return; }
+    const phoneDigitsOnly = phoneDigits(createdClient.phone || createdClient.contact_phone || "");
+    const internationalPhone = phoneDigitsOnly.startsWith("55") ? phoneDigitsOnly : `55${phoneDigitsOnly}`;
+    if (!/^55\d{10,11}$/.test(internationalPhone)) {
+      toast.error("Telefone inválido. Confira DDI, DDD e número do cliente.");
+      return;
+    }
     try {
       const url = `${window.location.origin}/quote/${created.public_token}`;
       const message = `Olá, ${createdClient.company_name || createdClient.name}! Segue a proposta MCI Store nº ${created.quote_number}. Total: ${money(Number(created.total_amount))}. Validade: ${created.proposal_validity || validity}. Consulte o orçamento e PDF neste link: ${url}`;
-      window.open(`https://wa.me/55${phone.replace(/^55/, "")}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+      const whatsappUrl = `https://wa.me/${internationalPhone}?text=${encodeURIComponent(message)}`;
+      window.open(whatsappUrl, "_blank", "noopener,noreferrer");
       setWhatsAppOpened(true);
       toast.info("Conversa aberta. Depois de enviar a mensagem no WhatsApp, confirme aqui para atualizar a etapa.");
     } catch (e: any) { toast.error("Não foi possível preparar o WhatsApp.", { description: e.message }); }
