@@ -280,7 +280,7 @@ Deno.serve(async (req: Request) => {
       const loaded = body?.context ? await loadMuseContext(a, body.context) : await loadQuestionContext(a, question);
       if (loaded.denied) return error("Não encontrei esse registro na sua carteira.", 404, "CONTEXT_NOT_FOUND");
       const answer = await answerWithClaude(question, { module: "CRM MCI", user: "John Flavio", current: loaded });
-      return reply({ answer, context: { type: body?.context?.type || null, id: body?.context?.id || null } });
+      return reply({ answer, quote_confirmation: loaded.quote_confirmation || null, quote_preview: loaded.quote_preview || null, context: { type: body?.context?.type || null, id: body?.context?.id || null } });
     }
     if (req.method === "POST" && route.length === 2 && route[0] === "orcamentos" && route[1] === "confirmar") {
       if (a.userId !== JOHN_FLAVIO_ID || a.authType !== "session") return error("Somente John Flavio pode confirmar a criação pelo painel da Mica.", 403, "MICA_FORBIDDEN");
@@ -312,7 +312,7 @@ Deno.serve(async (req: Request) => {
           shipping_cost: freightCents / 100, shipping_method: draft.shipping_method,
           payment_status: "pendente", payment_method: draft.payment_method,
           installments: draft.installments, payment_date: null, source: "mica"
-        }).select("id,quote_number,client_id,client_name,total_amount,status,quote_date,created_at,proposal_validity").single();
+        }).select("id,quote_number,public_token,client_id,client_name,total_amount,status,quote_date,created_at,proposal_validity").single();
         if (quoteError || !quote) throw new Error("Não foi possível salvar o orçamento.");
         createdQuoteId = quote.id;
         const lineTotalCents = unitPriceCents * draft.quantity;
@@ -327,7 +327,7 @@ Deno.serve(async (req: Request) => {
         if (itemError) throw new Error("Falha ao gravar os itens do orçamento.");
         const { error: consumedError } = await db.from("muse_quote_drafts").update({ status: "consumed", quote_id: quote.id, consumed_at: new Date().toISOString() }).eq("id", draft.id).eq("status", "processing");
         if (consumedError) throw new Error("Orçamento criado, mas não foi possível finalizar a confirmação.");
-        return reply({ data: quote, url: "/quotes", message: "Orçamento criado como Pré-venda. Nenhuma mensagem foi enviada." }, 201);
+        return reply({ data: quote, url: quote.public_token ? "/quote/" + quote.public_token : "/quotes", message: "Orçamento criado como Pré-venda. Nenhuma mensagem foi enviada." }, 201);
       } catch (e) {
         if (createdQuoteId) await db.from("quotes").delete().eq("id", createdQuoteId).eq("created_by", JOHN_FLAVIO_ID).eq("status", "pre_venda");
         await db.from("muse_quote_drafts").update({ status: "pending" }).eq("id", draft.id).eq("status", "processing");
