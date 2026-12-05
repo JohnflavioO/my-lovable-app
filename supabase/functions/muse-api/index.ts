@@ -293,7 +293,7 @@ Deno.serve(async (req: Request) => {
       let createdQuoteId: string | null = null;
       try {
         const [{ data: client, error: clientError }, { data: product, error: productError }] = await Promise.all([
-          db.from("clients").select("id,name,company_name,created_by").eq("id", draft.client_id).eq("created_by", JOHN_FLAVIO_ID).eq("company_id", a.companyId).maybeSingle(),
+          db.from("clients").select("id,name,company_name,created_by").eq("id", draft.client_id).eq("created_by", JOHN_FLAVIO_ID).or("company_id.eq." + a.companyId + ",company_id.is.null").maybeSingle(),
           db.from("products").select("id,name,brand,code,sku,price,description,image_url").eq("id", draft.product_id).eq("company_id", a.companyId).maybeSingle()
         ]);
         if (clientError || !client) throw new Error("Cliente não pertence mais à carteira do John Flavio.");
