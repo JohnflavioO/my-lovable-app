@@ -173,7 +173,8 @@ async function loadQuestionContext(a: any, question: string) {
     matched_client: client ? { id: client.id, name: client.name, company_name: client.company_name } : null,
     matched_product: product ? { id: product.id, name: product.name, brand: product.brand, code: product.code, price: product.price } : null,
     similar_products: !product ? similarProducts.map((row: any) => ({ id: row.id, name: row.name, brand: row.brand, code: row.code, price: row.price })) : [],
-    quote_preview: quotePreview
+    quote_preview: quotePreview,
+    quote_confirmation: quoteConfirmation
   };
 }
 async function loadMuseContext(a: any, context: any) {
