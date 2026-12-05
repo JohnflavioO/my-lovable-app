@@ -64,7 +64,7 @@ function extractClientName(question: string) {
 }
 function extractQuotePreview(question: string, product: any) {
   const quantityMatch = question.match(/\b(?:são|serão|quantidade(?:\s+de)?)\s+0*(\d+)\b/i) || question.match(/\b0*(\d+)\s+(?:unidades?|peças?)\b/i);
-  const discountMatch = question.match(/\b(\d{1,2}(?:[,.]\d{1,2})?)\s*%\s*(?:de\s*)?desconto\b/i) || question.match(/\bdesconto\s+(?:de\s*)?(\d{1,2}(?:[,.]\d{1,2})?)\s*%/i);
+  const discountMatch = question.match(/\b(\d{1,2}(?:[,.]\d{1,2})?)\s*%\s*(?:de\s*)?desconto\b/i) || question.match(/\bdesconto(?:\s+aplicado)?\s+(?:de\s*)?(\d{1,2}(?:[,.]\d{1,2})?)\s*%/i);
   const installmentsMatch = question.match(/\b(?:em|pagamento\s+em)\s+0*(\d{1,2})\s*x\b/i);
   const quantity = quantityMatch ? Number(quantityMatch[1]) : null;
   const discountPercent = discountMatch ? Number(discountMatch[1].replace(",", ".")) : null;
@@ -111,22 +111,44 @@ async function loadQuestionContext(a: any, question: string) {
       clientMatch = "not_found";
     }
   }
-  const productTerm = question.match(/\b(?:amaran\s+)?ray\s*[- ]?\s*360c\b/i)?.[0] || null;
+  const productModelMatch = question.match(/\b(?:amaran\s+)?ray\s*[- ]?\s*(\d{2,4})\s*c\b/i);
+  const productTerm = question.match(/\b(?:amaran\s+)?ray(?:\s*[- ]?\s*\d{2,4}\s*c)?\b/i)?.[0] || null;
   let product: any = null;
+  let similarProducts: any[] = [];
   if (productTerm) {
-    const { data, error: productError } = await db.from("products")
-      .select("id,name,brand,code,sku,price,description")
-      .eq("company_id", a.companyId)
-      .ilike("name", "%360C%")
-      .limit(10);
-    if (productError) throw new Error("Falha ao pesquisar produtos do catálogo da empresa.");
+    // Replica o contrato de GET /produtos: fragmentos em nome, marca, código e SKU.
     const normalizedTerm = normalizeSearch(productTerm);
-    const matches = (data || []).filter((row: any) => normalizeSearch((row.brand || "") + " " + (row.name || "")).includes("ray 360c") || normalizeSearch(row.name || "").includes(normalizedTerm));
-    if (matches.length === 1) product = matches[0];
-    else if (matches.length > 1) {
-      const exact = matches.find((row: any) => normalizeSearch(row.name || "") === normalizedTerm);
-      if (exact) product = exact;
-    }
+    const tokens = [...new Set(normalizedTerm.split(" ").filter(token => token.length >= 2))];
+    const safeTokens = tokens.map(token => token.replace(/[%,()]/g, "")).filter(Boolean);
+    const queries = await Promise.all(safeTokens.map(term =>
+      db.from("products")
+        .select("id,name,brand,code,sku,price,description")
+        .or("company_id.eq." + a.companyId + ",company_id.is.null")
+        .or("name.ilike.%" + term + "%,brand.ilike.%" + term + "%,code.ilike.%" + term + "%,sku.ilike.%" + term + "%")
+        .order("name").limit(50)
+    ));
+    if (queries.some((result: any) => result.error)) throw new Error("Falha ao pesquisar produtos do catálogo da empresa.");
+    const unique = new Map<string, any>();
+    for (const result of queries) for (const row of result.data || []) unique.set(row.id, row);
+    const candidates = [...unique.values()];
+    const modelNumber = productModelMatch?.[1] || null;
+    const modelMatches = modelNumber
+      ? candidates.filter((row: any) => {
+          const searchable = normalizeSearch([row.brand, row.name, row.code, row.sku].filter(Boolean).join(" "));
+          return new RegExp("(^|\\s)" + modelNumber + "c?($|\\s)").test(searchable);
+        })
+      : candidates.filter((row: any) => normalizeSearch([row.brand, row.name, row.code, row.sku].filter(Boolean).join(" ")).includes("ray"));
+    similarProducts = modelMatches
+      .sort((x: any, y: any) => normalizeSearch(x.name || "").localeCompare(normalizeSearch(y.name || "")))
+      .slice(0, 8);
+    if (modelNumber && modelMatches.length === 1) product = modelMatches[0];
+    else if (modelNumber && modelMatches.length > 1) {
+      const exact = modelMatches.filter((row: any) => {
+        const searchable = normalizeSearch([row.brand, row.name, row.code, row.sku].filter(Boolean).join(" "));
+        return new RegExp("(^|\\s)" + modelNumber + "c($|\\s)").test(searchable);
+      });
+      if (exact.length === 1) product = exact[0];
+    } else if (!modelNumber && modelMatches.length === 1) product = modelMatches[0];
   }
   const quoteIntent = /\b(or[cç]amento|montar\s+um\s+or[cç]amento|pre[cç]o)\b/i.test(question);
   const quotePreview = quoteIntent && client && product ? extractQuotePreview(question, product) : null;
@@ -136,6 +158,7 @@ async function loadQuestionContext(a: any, question: string) {
     request: { client_query: clientName, client_match: clientMatch, product_query: productTerm },
     matched_client: client ? { id: client.id, name: client.name, company_name: client.company_name } : null,
     matched_product: product ? { id: product.id, name: product.name, brand: product.brand, code: product.code, price: product.price } : null,
+    similar_products: !product ? similarProducts.map((row: any) => ({ id: row.id, name: row.name, brand: row.brand, code: row.code, price: row.price })) : [],
     quote_preview: quotePreview
   };
 }
