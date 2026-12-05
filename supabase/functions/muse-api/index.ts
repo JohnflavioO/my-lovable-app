@@ -36,7 +36,15 @@ const canRead = (a: any) => a.scopes.includes("read");
 
 const JOHN_FLAVIO_ID = "8e85ce2b-4169-407c-b243-a3537a503526";
 async function loadMuseContext(a: any, context: any) {
-  if (!context || typeof context !== "object") return { screen: "CRM MCI", record: null };
+  if (!context || typeof context !== "object") {
+    const [clients, quotes, recent] = await Promise.all([
+      db.from("clients").select("id", { count: "exact", head: true }).eq("created_by", a.userId),
+      db.from("quotes").select("id", { count: "exact", head: true }).eq("created_by", a.userId).eq("company_id", a.companyId),
+      db.from("quotes").select("quote_number,client_name,total_amount,status,quote_date").eq("created_by", a.userId).eq("company_id", a.companyId).order("created_at", { ascending: false }).limit(12)
+    ]);
+    if (clients.error || quotes.error || recent.error) throw new Error("Falha ao carregar resumo da carteira.");
+    return { screen: "Visão geral", record: { clients_count: clients.count || 0, quotes_count: quotes.count || 0, recent_quotes: recent.data || [] } };
+  }
   const type = typeof context.type === "string" ? context.type : "";
   const id = typeof context.id === "string" ? context.id : "";
   if (!uuid(id)) return { screen: "CRM MCI", record: null };
@@ -50,7 +58,7 @@ async function loadMuseContext(a: any, context: any) {
   if (type === "client") {
     const { data, error: e } = await db.from("clients")
       .select("id,name,company_name,phone,contact_phone,email,city,state,client_type,pipeline_stage,notes,created_by,salesperson_id,company_id")
-      .eq("id", id).or("created_by.eq." + a.userId + ",salesperson_id.eq." + a.userId)
+      .eq("id", id).eq("created_by", a.userId)
       .or("company_id.eq." + a.companyId + ",company_id.is.null").maybeSingle();
     if (e) throw new Error("Falha ao validar cliente.");
     return data ? { screen: "Cliente", record: data } : { denied: true };
