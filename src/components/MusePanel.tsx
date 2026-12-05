@@ -52,10 +52,10 @@ export default function MusePanel() {
         body: { question: text, context: context ? { type: context.type, id: context.id } : null },
       });
       if (error) throw error;
-      if (!data?.answer) throw new Error("O Muse não retornou uma resposta.");
+      if (!data?.answer) throw new Error("A Mica não retornou uma resposta.");
       setMessages(prev => [...prev, { role: "assistant", content: data.answer }]);
     } catch (err: any) {
-      setMessages(prev => [...prev, { role: "assistant", content: err?.message || "Não foi possível consultar o Muse agora." }]);
+      setMessages(prev => [...prev, { role: "assistant", content: err?.message || "Não foi possível consultar a Mica agora." }]);
     } finally {
       setSending(false);
     }
@@ -64,13 +64,13 @@ export default function MusePanel() {
   if (!visible) return null;
   return <>
     <Button variant="outline" size="sm" className="mr-2 gap-2 border-primary/30 text-primary hover:bg-primary/5" onClick={() => setOpen(true)}>
-      <Sparkles className="h-4 w-4" /> Perguntar ao Muse
+      <Sparkles className="h-4 w-4" /> Pergunte à Mica
     </Button>
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-[440px]">
         <SheetHeader className="border-b px-5 py-4 text-left">
-          <SheetTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-primary" /> Perguntar ao Muse</SheetTitle>
-          <SheetDescription>Assistente do CRM MCI, restrito à sua carteira.</SheetDescription>
+          <SheetTitle className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-primary" /> Pergunte à Mica</SheetTitle>
+          <SheetDescription>Assistente do CRM MCI, restrita à sua carteira.</SheetDescription>
           <div className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
             {context ? <>Contexto: <strong>{context.type === "quote" ? "Orçamento" : context.type === "client" ? "Cliente" : "Produto"}</strong>{context.label ? " · " + context.label : ""}</> : "Sem registro selecionado. Abra um orçamento, cliente ou produto para contextualizar a pergunta."}
           </div>
@@ -78,7 +78,7 @@ export default function MusePanel() {
         <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
           {messages.length === 0 && <div className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground"><MessageSquare className="mb-2 h-5 w-5" />Pergunte sobre o registro aberto, seus orçamentos, clientes, produtos ou pipeline.</div>}
           {messages.map((m, i) => <div key={i} className={m.role === "user" ? "ml-8 rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground" : "mr-4 whitespace-pre-wrap rounded-xl bg-muted px-3 py-2 text-sm"}>{m.content}</div>)}
-          {sending && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Muse está analisando...</div>}
+          {sending && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Mica está analisando...</div>}
         </div>
         <div className="border-t p-4">
           <Textarea value={question} onChange={e => setQuestion(e.target.value)} placeholder="Digite sua pergunta..." rows={3} maxLength={2000} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} />
