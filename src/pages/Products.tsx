@@ -971,7 +971,7 @@ export default function Products() {
             <div className="space-y-3">
               {products.map((p: any) => (
                 <div key={p.id} className="p-3 rounded-lg border bg-muted/30 space-y-2">
-                  <button type="button" onClick={() => setDetail(p)} className="flex w-full gap-3 text-left">
+                  <button type="button" onClick={() => (window.dispatchEvent(new CustomEvent('muse:context', { detail: { type: 'product', id: p.id, label: p.name } })), setDetail(p))} className="flex w-full gap-3 text-left">
                     {p.image_url ? (
                       <img src={p.image_url} alt="" className="w-16 h-16 object-contain rounded bg-white shrink-0" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} />
                     ) : (
@@ -1031,7 +1031,7 @@ export default function Products() {
                   return (
                   <TableRow key={p.id} className={cn(priceEdit?.id === p.id && 'bg-primary/5')}>
                     <TableCell className="max-w-[460px]">
-                      <button type="button" onClick={() => setDetail(p)} className="group flex items-center gap-3 text-left" title="Ver detalhes do produto">
+                      <button type="button" onClick={() => (window.dispatchEvent(new CustomEvent('muse:context', { detail: { type: 'product', id: p.id, label: p.name } })), setDetail(p))} className="group flex items-center gap-3 text-left" title="Ver detalhes do produto">
                         {p.image_url ? (
                           <img src={p.image_url} alt="" className="w-12 h-12 object-contain rounded bg-white shrink-0" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} />
                         ) : (
@@ -1066,7 +1066,7 @@ export default function Products() {
                         <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Copiar código" title="Copiar código" onClick={() => copyCode(p)}>
                           {copiedId === p.id ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
                         </Button>
-                        <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Ver detalhes" title="Ver detalhes" onClick={() => setDetail(p)}>
+                        <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Ver detalhes" title="Ver detalhes" onClick={() => (window.dispatchEvent(new CustomEvent('muse:context', { detail: { type: 'product', id: p.id, label: p.name } })), setDetail(p))}>
                           <Eye className="h-4 w-4" />
                         </Button>
                         {canEditProducts && (
