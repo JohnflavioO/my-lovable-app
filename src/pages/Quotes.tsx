@@ -1350,6 +1350,7 @@ export default function Quotes({ emergencyMode = false }: { emergencyMode?: bool
       const loadedItems = qItems && qItems.length > 0
         ? qItems.map((item: QuoteItem) => calcItem(item, Number(quote.discount) || 0))
         : [emptyItem()];
+      window.dispatchEvent(new CustomEvent('muse:context', { detail: { type: 'quote', id: quote.id, label: quote.quote_number } }));
       setEditingQuote(quote);
       setItems(loadedItems);
       setForm(formData);
