@@ -225,7 +225,7 @@ async function loadStaleNegotiations(a: any) {
     screen: "Negociações paradas da carteira do John Flavio",
     stale_negotiations: top,
     stale_count: items.length,
-    total_at_risk: top.reduce((sum: number, q: any) => sum + q.total, 0),
+    total_at_risk: items.reduce((sum: number, q: any) => sum + q.total, 0),
     ordering: "dias parado decrescente; data usada exibida em cada orçamento",
     actions_allowed: "somente sugerir próximo passo e rascunho WhatsApp; não alterar etapa e não enviar mensagens"
   };
