@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Send, Loader2, MessageSquare } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Send, Loader2, MessageSquare, Trash2 } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -9,6 +9,9 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 
 type MuseContext = { type: "quote" | "client" | "product"; id: string; label?: string } | null;
 type Message = { role: "user" | "assistant"; content: string };
+
+const MAX_STORED_MESSAGES = 20;
+const getHistoryKey = (userId: string) => `mica-chat-${userId}`;
 
 const JOHN_FLAVIO_ID = "8e85ce2b-4169-407c-b243-a3537a503526";
 
@@ -38,7 +41,42 @@ export default function MusePanel() {
   const [context, setContext] = useState<MuseContext>(null);
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
+  const [historyLoadedFor, setHistoryLoadedFor] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const requestVersion = useRef(0);
+  const historyKey = user?.id ? getHistoryKey(user.id) : null;
+
+  // Restore only the authenticated user's own local conversation.
+  useEffect(() => {
+    if (!historyKey) {
+      setMessages([]);
+      setHistoryLoadedFor(null);
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(historyKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      const valid = Array.isArray(parsed)
+        ? parsed.filter((item): item is Message =>
+            item && (item.role === "user" || item.role === "assistant") && typeof item.content === "string"
+          ).slice(-MAX_STORED_MESSAGES)
+        : [];
+      setMessages(valid);
+    } catch {
+      setMessages([]);
+    }
+    setHistoryLoadedFor(historyKey);
+  }, [historyKey]);
+
+  // Do not overwrite storage with the initial empty state before restoration completes.
+  useEffect(() => {
+    if (!historyKey || historyLoadedFor !== historyKey) return;
+    try {
+      window.localStorage.setItem(historyKey, JSON.stringify(messages.slice(-MAX_STORED_MESSAGES)));
+    } catch {
+      // Storage can be unavailable or full; the live conversation remains usable.
+    }
+  }, [historyKey, historyLoadedFor, messages]);
   const visible = user?.id === JOHN_FLAVIO_ID && ["/quotes", "/clients", "/products"].includes(location.pathname);
 
   useEffect(() => {
@@ -46,7 +84,6 @@ export default function MusePanel() {
       const detail = (event as CustomEvent<MuseContext>).detail;
       if (detail?.id && ["quote", "client", "product"].includes(detail.type)) {
         setContext(detail);
-        setMessages([]);
       }
     };
     window.addEventListener("muse:context", onContext);
@@ -55,7 +92,6 @@ export default function MusePanel() {
 
   useEffect(() => {
     setContext(null);
-    setMessages([]);
     setQuestion("");
   }, [location.pathname]);
 
@@ -63,8 +99,9 @@ export default function MusePanel() {
     const text = question.trim();
     if (!text || sending) return;
     setQuestion("");
-    setMessages(prev => [...prev, { role: "user", content: text }]);
+    setMessages(prev => [...prev, { role: "user", content: text }].slice(-MAX_STORED_MESSAGES));
     setSending(true);
+    const currentRequestVersion = requestVersion.current;
     try {
       const { data, error } = await supabase.functions.invoke("muse-api/conversar", {
         method: "POST",
@@ -72,11 +109,24 @@ export default function MusePanel() {
       });
       if (error) throw error;
       if (!data?.answer) throw new Error("A Mica não retornou uma resposta.");
-      setMessages(prev => [...prev, { role: "assistant", content: data.answer }]);
+      if (currentRequestVersion === requestVersion.current) {
+        setMessages(prev => [...prev, { role: "assistant", content: data.answer }].slice(-MAX_STORED_MESSAGES));
+      }
     } catch (err: any) {
-      setMessages(prev => [...prev, { role: "assistant", content: err?.message || "Não foi possível consultar a Mica agora." }]);
+      if (currentRequestVersion === requestVersion.current) {
+        setMessages(prev => [...prev, { role: "assistant", content: err?.message || "Não foi possível consultar a Mica agora." }].slice(-MAX_STORED_MESSAGES));
+      }
     } finally {
       setSending(false);
+    }
+  };
+
+  const clearConversation = () => {
+    requestVersion.current += 1;
+    setMessages([]);
+    setSending(false);
+    if (historyKey) {
+      try { window.localStorage.removeItem(historyKey); } catch { /* ignore storage failures */ }
     }
   };
 
@@ -89,7 +139,12 @@ export default function MusePanel() {
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-[440px]">
         <SheetHeader className="border-b px-5 py-4 text-left">
           <SheetTitle className="flex items-center gap-2"><MicaPrism className="h-5 w-5 text-primary" /> Pergunte à Mica</SheetTitle>
-          <SheetDescription>Assistente do CRM MCI, restrita à sua carteira.</SheetDescription>
+          <div className="flex items-center justify-between gap-3">
+            <SheetDescription>Assistente do CRM MCI, restrita à sua carteira.</SheetDescription>
+            <Button type="button" variant="ghost" size="sm" className="h-8 shrink-0 gap-1.5 text-muted-foreground hover:text-destructive" onClick={clearConversation} disabled={messages.length === 0 && !sending}>
+              <Trash2 className="h-3.5 w-3.5" /> Limpar conversa
+            </Button>
+          </div>
           <div className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
             {context ? <>Contexto: <strong>{context.type === "quote" ? "Orçamento" : context.type === "client" ? "Cliente" : "Produto"}</strong>{context.label ? " · " + context.label : ""}</> : "Sem registro selecionado. Abra um orçamento, cliente ou produto para contextualizar a pergunta."}
           </div>
