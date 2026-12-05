@@ -86,7 +86,8 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
     const totals = new Map<string, number>();
     for (const row of itemRows || []) {
       const key = String(row.product_code || row.code || row.model || row.description || "").trim().toLowerCase();
-      if (key) totals.set(key, (totals.get(key) || 0) + (Number(row.quantity) || 0));
+      const revenue = Number(row.line_total ?? row.total_price ?? 0);
+      if (key) totals.set(key, (totals.get(key) || 0) + revenue);
     }
     const ranked = [...totals.entries()].sort((a,b) => b[1]-a[1]).slice(0,10).map(([key]) => key);
     const byKey = new Map<string, Product>();
