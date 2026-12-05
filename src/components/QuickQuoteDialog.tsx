@@ -301,7 +301,7 @@ export default function QuickQuoteDialog({ triggerLabel = "Orçamento rápido", 
   if (!enabled) return null;
 
   return <>
-    <Button className={className} onClick={() => { reset(); setOpen(true); }}><Plus className="h-4 w-4 mr-2" />{triggerLabel === "Orçamento rápido" ? "Orçamento Express" : triggerLabel}</Button>
+    <Button className={className} onClick={() => { reset(); setOpen(true); }}><Zap className="h-4 w-4 mr-2" />{triggerLabel === "Orçamento rápido" ? "Orçamento Express" : triggerLabel}</Button>
     <Dialog open={open} onOpenChange={v => { if (!saving) setOpen(v); }}>
       <DialogContent className="max-w-6xl max-h-[94vh] overflow-y-auto">
         <DialogHeader><DialogTitle className="flex items-center gap-2"><Zap className="h-5 w-5 text-amber-500"/>Orçamento Express · MCI Store</DialogTitle></DialogHeader>
