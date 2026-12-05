@@ -277,7 +277,8 @@ Deno.serve(async (req: Request) => {
       const body = await req.json().catch(() => null);
       const question = typeof body?.question === "string" ? body.question.trim().slice(0, 2000) : "";
       if (question.length < 2) return error("Escreva uma pergunta com pelo menos 2 caracteres.");
-      const loaded = body?.context ? await loadMuseContext(a, body.context) : await loadQuestionContext(a, question);
+      const isQuoteRequest = /orçamento/i.test(question);
+      const loaded = isQuoteRequest || !body?.context ? await loadQuestionContext(a, question) : await loadMuseContext(a, body.context);
       if (loaded.denied) return error("Não encontrei esse registro na sua carteira.", 404, "CONTEXT_NOT_FOUND");
       const answer = await answerWithClaude(question, { module: "CRM MCI", user: "John Flavio", current: loaded });
       return reply({ answer, quote_confirmation: loaded.quote_confirmation || null, quote_preview: loaded.quote_preview || null, context: { type: body?.context?.type || null, id: body?.context?.id || null } });
