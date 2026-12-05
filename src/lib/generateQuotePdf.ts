@@ -675,7 +675,10 @@ export async function generateQuotePdf(quote: any, items: any[], client: any, op
     if (p1) { doc.text(`  • 1º Pagamento: ${p1}`, margin, y); y += 3; }
     if (p2) { doc.text(`  • 2º Pagamento: ${p2}`, margin, y); y += 3; }
   } else if (quote.payment_method) {
-    const pdesc = describePayment(quote.payment_method, quote.installments, quote.payment_date, null);
+    let pdesc = describePayment(quote.payment_method, quote.installments, quote.payment_date, null);
+    if (options?.quickQuote && (quote.payment_method === 'cartao' || quote.payment_method === 'boleto') && Number(quote.installments) > 1) {
+      pdesc += ` de ${fmt((Number(quote.total_amount) || 0) / Number(quote.installments))} cada`;
+    }
     doc.setFont('helvetica', 'bold');
     doc.text(`Forma de Pagamento: `, margin, y);
     const lblW = doc.getTextWidth('Forma de Pagamento: ');
