@@ -1,4 +1,4 @@
-export async function generateQuotePdf(quote: any, items: any[], client: any, options?: { returnBlob?: boolean }): Promise<Blob | void> {
+export async function generateQuotePdf(quote: any, items: any[], client: any, options?: { returnBlob?: boolean; quickQuote?: boolean }): Promise<Blob | void> {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF('p', 'mm', 'a4');
   const W = 210;
@@ -615,7 +615,20 @@ export async function generateQuotePdf(quote: any, items: any[], client: any, op
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(60);
 
-  if (shippingCost > 0) {
+  if (options?.quickQuote) {
+    const itemsSubtotal = (items || []).reduce((sum: number, item: any) => sum + (parseFloat(item.line_total || item.total_price) || 0), 0);
+    const globalDiscount = itemsSubtotal * (Math.max(0, Number(quote.discount) || 0) / 100);
+    doc.text(`Subtotal: ${fmt(itemsSubtotal)}`, W - margin, y, { align: 'right' });
+    y += 3.5;
+    if (globalDiscount > 0) {
+      doc.text(`Desconto total: - ${fmt(globalDiscount)}`, W - margin, y, { align: 'right' });
+      y += 3.5;
+    }
+    if (shippingCost > 0) {
+      doc.text(`Frete: ${fmt(shippingCost)}`, W - margin, y, { align: 'right' });
+      y += 3.5;
+    }
+  } else if (shippingCost > 0) {
     const subtotalWithoutShipping = grandTotal - shippingCost;
     doc.text(`Subtotal: ${fmt(subtotalWithoutShipping)}`, W - margin, y, { align: 'right' });
     y += 3.5;
