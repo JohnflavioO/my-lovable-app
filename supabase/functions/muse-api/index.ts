@@ -15,11 +15,12 @@ async function auth(req: Request) {
   const token = m[1].trim(); if (token.length < 32 || token.length > 4096) return null;
   let userId: string | null = null;
   let scopes: string[] = [];
+  let authType: "api_key" | "session";
   const { data: cred } = await db.from("muse_api_credentials").select("id,user_id,scopes,active,revoked_at").eq("key_hash", await hash(token)).maybeSingle();
   if (cred && cred.active && !cred.revoked_at) {
     userId = cred.user_id;
     scopes = cred.scopes as string[];
-    var authType = "api_key";
+    authType = "api_key";
     await db.from("muse_api_credentials").update({ last_used_at: new Date().toISOString() }).eq("id", cred.id);
   } else {
     // CRM browser session: write access is intentionally restricted to John Flavio.
@@ -28,7 +29,7 @@ async function auth(req: Request) {
     if (authError || authenticatedId !== "8e85ce2b-4169-407c-b243-a3537a503526") return null;
     userId = authenticatedId;
     scopes = ["read", "write"];
-    var authType = "session";
+    authType = "session";
   }
   const { data: profile, error: pe } = await db.from("profiles").select("user_id,full_name,company_id,active,deleted_at").eq("user_id", userId).maybeSingle();
   if (pe || !profile || !profile.active || profile.deleted_at || !profile.company_id) return null;
