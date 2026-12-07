@@ -1911,8 +1911,9 @@ const openBillingDialog = async (quote: any) => {
 
   const handleQuickUpdate = async (quoteId: string, field: 'status' | 'payment_status', newValue: string) => {
     const currentQuote = quotes.find(q => q.id === quoteId);
-    if (currentQuote?.billing_sent_at) {
-      toast.error('Orçamento bloqueado pelo faturamento.', { description: 'Solicite a edição antes de alterar status ou pagamento.' });
+    // Após o envio ao faturamento só o status financeiro pode mudar (o banco aplica a mesma regra).
+    if (currentQuote?.billing_sent_at && field !== 'payment_status') {
+      toast.error('Orçamento bloqueado pelo faturamento.', { description: 'Solicite a edição antes de alterar o status.' });
       return;
     }
     setQuotes(prev => prev.map(q => q.id === quoteId ? { ...q, [field]: newValue } : q));
@@ -3181,13 +3182,7 @@ const openBillingDialog = async (quote: any) => {
                       )}
                       {renderQuoteItemFlowBadge(q, 'sm')}
                       {renderPaymentInfo(q)}
-                      {locked ? (
-                        <span className={cn('inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold', ps.className)}>
-                          <PsIcon className="h-3 w-3" aria-hidden="true" />
-                          {ps.label}
-                        </span>
-                      ) : (
-                      <Select disabled={!!q.billing_sent_at} value={q.payment_status || 'pendente'} onValueChange={(v) => handleQuickUpdate(q.id, 'payment_status', v)}>
+                      <Select value={q.payment_status || 'pendente'} onValueChange={(v) => handleQuickUpdate(q.id, 'payment_status', v)}>
                         <SelectTrigger className={cn(
                           "h-7 px-2 rounded-full text-xs font-medium border shadow-none focus:ring-0 focus:ring-offset-0",
                           ps.className
@@ -3204,7 +3199,6 @@ const openBillingDialog = async (quote: any) => {
                           <SelectItem value="liquidado">Liquidado</SelectItem>
                         </SelectContent>
                       </Select>
-                      )}
                     </div>
                     <div className="flex gap-1 pt-1 border-t">
                       {q.billing_sent_at ? <Button size="sm" variant="outline" onClick={() => handleRequestBillingEdit(q)} className="min-h-[44px] flex-1 text-amber-700"><LockKeyhole className="mr-1 h-4 w-4" /> Solicitar edição</Button> : <Button size="sm" variant="outline" disabled={billingSendingQuoteId === q.id} onClick={() => openBillingDialog(q)} className="min-h-[44px] flex-1 text-primary">{billingSendingQuoteId === q.id ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Send className="mr-1 h-4 w-4" />} Faturamento</Button>}
@@ -3342,13 +3336,7 @@ const openBillingDialog = async (quote: any) => {
                     </TableCell>
                     <TableCell>{renderPaymentInfo(q)}</TableCell>
                     <TableCell>
-                      {locked ? (
-                        <span className={cn('inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold whitespace-nowrap', ps.className)}>
-                          <PsIcon className="h-3 w-3" aria-hidden="true" />
-                          {ps.label}
-                        </span>
-                      ) : (
-                      <Select disabled={!!q.billing_sent_at} value={q.payment_status || 'pendente'} onValueChange={(v) => handleQuickUpdate(q.id, 'payment_status', v)}>
+                      <Select value={q.payment_status || 'pendente'} onValueChange={(v) => handleQuickUpdate(q.id, 'payment_status', v)}>
                         <SelectTrigger className={cn(
                           "h-8 w-[150px] rounded-full text-xs font-medium border shadow-none focus:ring-0 focus:ring-offset-0 whitespace-nowrap",
                           ps.className
@@ -3365,7 +3353,6 @@ const openBillingDialog = async (quote: any) => {
                           <SelectItem value="liquidado">Liquidado</SelectItem>
                         </SelectContent>
                       </Select>
-                      )}
                     </TableCell>
                     <TableCell>
                       <ActionMenu
