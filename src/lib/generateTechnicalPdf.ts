@@ -264,7 +264,7 @@ export function drawTechnicalParties(doc: any, os: any, client: any, address: st
   const clientName = client.name || os.client_name || '-';
   const clientContact = [
     client.cpf_cnpj || os.client_document || '',
-    (client.is_revenda && client.contrib_icms) ? `IE: ${client.contrib_icms}` : '',
+    String(client.contrib_icms || '').trim() ? `IE: ${String(client.contrib_icms).trim()}` : '',
     client.email || os.client_email || '',
     client.phone || client.whatsapp || os.client_phone || '',
   ].filter(Boolean);
